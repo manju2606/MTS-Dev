@@ -99,6 +99,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/forecast',      label: 'Forecast',       icon: 'trendingUp', desc: 'ML price predictions: day, week, month' },
       { href: '/sentiment-forecast', label: 'Sentiment Forecast', icon: 'activity', desc: 'Week-ahead market sentiment forecast, tracked vs actual' },
       { href: '/options',        label: 'Options Chain',  icon: 'layers',   desc: 'NSE/BSE options chain, PCR & max pain' },
+      { href: '/nse-mcp',        label: 'NSE MCP',        icon: 'database', desc: 'Live NSE data via MCP · intraday, BTST, swing, short & long-term screens' },
       { href: '/calendar',       label: 'Economic Calendar', icon: 'calendar', desc: 'F&O expiries, RBI MPC, earnings & holidays' },
       { href: '/screener',       label: 'Custom Screener', icon: 'sliders', desc: 'Multi-factor stock screen across Nifty universes' },
       { href: '/historical-data', label: 'Historical Data', icon: 'database', desc: 'Download & browse OHLCV history via Zerodha' },

@@ -205,18 +205,28 @@ async def analyze(db: AsyncSession, symbols: list[str]) -> dict:
                     explanation="Research forecast; see candidate rules for the decision.",
                 )
             )
-        predictions.append({"symbol": sym, "reference_price": round(close, 2), **forecasts})
-
         daily = forecasts.get("daily")
-        if daily is None:
-            skipped.append({"symbol": sym, "reason": "no daily model forecast"})
-            continue
-        exp_pct = daily["expected_return_pct"]  # type: ignore[index]
+        exp_pct = daily["expected_return_pct"] if daily else 0.0  # type: ignore[index]
         rr = rs.expected_rr(exp_pct, atr_pct)
         bull = ai_score(bullish_components(snap, breadth_up_pct=breadth, rr=rr))
         bear = ai_score(bearish_components(snap, breadth_up_pct=breadth, rr=rr))
         side = "BUY" if bull.total >= bear.total else "SELL"
         best = bull if side == "BUY" else bear
+        predictions.append(
+            {
+                "symbol": sym,
+                "reference_price": round(close, 2),
+                "atr_pct": row["atr_pct"],
+                "rsi14": row["rsi14"],
+                "ai_score": best.total,
+                "ai_side": side,
+                "ai_band": best.band,
+                **forecasts,
+            }
+        )
+        if daily is None:
+            skipped.append({"symbol": sym, "reason": "no daily model forecast"})
+            continue
         trend_up = bool(snap.ma50 and close > snap.ma50)
         prob = daily["prob_up"] if side == "BUY" else daily["prob_down"]  # type: ignore[index]
         decision = decide(
@@ -414,3 +424,52 @@ async def target_tracker(
         "series": series,
         "note": "A target to measure against, not a guarantee. Realized paper P&L only.",
     }
+
+
+_LTP_CACHE: dict[str, tuple[float, dict]] = {}
+LTP_TTL_SECONDS = 60
+
+
+async def live_ltp(symbols: list[str]) -> dict[str, dict]:
+    """Last traded price and day change from NSE's live quote server, cached for one minute.
+
+    Symbols that fail are omitted, not filled in. Outside market hours the quote is the
+    latest traded price NSE publishes.
+    """
+    import time
+
+    from app.infra.nse_mcp.client import cmmkt_client
+
+    now = time.monotonic()
+    out: dict[str, dict] = {}
+    todo: list[str] = []
+    for s in symbols:
+        hit = _LTP_CACHE.get(s)
+        if hit and now - hit[0] < LTP_TTL_SECONDS:
+            out[s] = hit[1]
+        else:
+            todo.append(s)
+    sem = asyncio.Semaphore(8)
+
+    async def one(sym: str) -> None:
+        async with sem:
+            try:
+                q = await cmmkt_client.call_tool("cm_get_stock_quote", {"symbol": sym})
+                stock = q.get("stock") or {}
+                ltp = stock.get("lastTradedPrice")
+                if ltp is None:
+                    return
+                data = {
+                    "ltp": float(ltp),
+                    "pct_change": float(stock["perChange"])
+                    if stock.get("perChange") is not None
+                    else None,
+                    "as_of": stock.get("latestTimestamp"),
+                }
+                _LTP_CACHE[sym] = (time.monotonic(), data)
+                out[sym] = data
+            except Exception as exc:  # one failed quote never breaks the table
+                log.warning("research_ltp_failed", symbol=sym, error=str(exc)[:120])
+
+    await asyncio.gather(*(one(s) for s in todo))
+    return out

@@ -6952,6 +6952,7 @@ export type ResearchCandidate = {
 }
 export type ResearchPrediction = {
   symbol: string; reference_price: number; atr_pct: number | null; rsi14: number | null
+  ai_score?: number | null; ai_side?: 'BUY' | 'SELL' | null; ai_band?: string | null
   daily?: ResearchHorizon | null; weekly?: ResearchHorizon | null; monthly?: ResearchHorizon | null
 }
 export type ResearchSummary = {
@@ -6984,3 +6985,8 @@ export const startResearch = (t: string) =>
 export const getResearchStock = (t: string, symbol: string) =>
   agenticFetch<ResearchStock>(t, `/research/stock/${encodeURIComponent(symbol)}`)
 export const getTargetTracker = (t: string) => agenticFetch<TargetTracker>(t, '/target-tracker?days=60')
+
+export const getResearchLtp = (t: string, symbols: string[]) =>
+  agenticFetch<{ prices: Record<string, { ltp: number; pct_change: number | null; as_of: string | null }> }>(
+    t, `/research/ltp?symbols=${encodeURIComponent(symbols.join(','))}`,
+  )

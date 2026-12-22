@@ -471,3 +471,16 @@ async def target_tracker(
     out = await rsvc.target_tracker(db, p.id, float(p.starting_capital), days)
     await db.commit()
     return out
+
+
+@router.get("/research/ltp")
+async def research_ltp(_: CurrentUser, symbols: str = Query(..., max_length=1000)) -> dict:
+    """Live last-traded prices for up to 100 symbols (comma separated)."""
+    from app.services import agentic_research_service as rsvc
+    from app.services.agentic_paper_scanner import validate_universe
+
+    try:
+        names = validate_universe(symbols.split(","))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"prices": await rsvc.live_ltp(names)}

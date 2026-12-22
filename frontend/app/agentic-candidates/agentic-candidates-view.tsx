@@ -1,11 +1,12 @@
 'use client'
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { NavBar } from '@/components/nav-bar'
 import {
   getMe,
   getResearchJob,
+  getResearchLtp,
   getResearchLatest,
   getResearchStock,
   getTargetTracker,
@@ -114,6 +115,101 @@ function StockPanel({ token, symbol, pred, onClose }: { token: string; symbol: s
   )
 }
 
+type SortKey = 'symbol' | 'ltp' | 'score' | 'daily' | 'weekly' | 'monthly' | 'atr' | 'rsi'
+
+function sortForecasts(
+  preds: ResearchPrediction[],
+  ltp: Record<string, { ltp: number }>,
+  sort: { key: SortKey; dir: 'asc' | 'desc' },
+): ResearchPrediction[] {
+  const value = (p: ResearchPrediction): number | string => {
+    switch (sort.key) {
+      case 'symbol': return p.symbol
+      case 'ltp': return ltp[p.symbol]?.ltp ?? p.reference_price
+      case 'score': return p.ai_score ?? Number.NEGATIVE_INFINITY
+      case 'daily': return p.daily?.expected_return_pct ?? Number.NEGATIVE_INFINITY
+      case 'weekly': return p.weekly?.expected_return_pct ?? Number.NEGATIVE_INFINITY
+      case 'monthly': return p.monthly?.expected_return_pct ?? Number.NEGATIVE_INFINITY
+      case 'atr': return p.atr_pct ?? Number.NEGATIVE_INFINITY
+      case 'rsi': return p.rsi14 ?? Number.NEGATIVE_INFINITY
+    }
+  }
+  const sign = sort.dir === 'asc' ? 1 : -1
+  return [...preds].sort((a, b) => {
+    const va = value(a), vb = value(b)
+    if (typeof va === 'string' && typeof vb === 'string') return sign * va.localeCompare(vb)
+    return sign * ((va as number) - (vb as number))
+  })
+}
+
+function ForecastTable({
+  rows, ltp, sort, onSort, onPick,
+}: {
+  rows: ResearchPrediction[]
+  ltp: Record<string, { ltp: number; pct_change: number | null }>
+  sort: { key: SortKey; dir: 'asc' | 'desc' }
+  onSort: (k: SortKey) => void
+  onPick: (s: string) => void
+}) {
+  if (rows.length === 0) return <p className="rounded-xl border border-dashed border-zinc-300 p-6 text-center text-sm text-zinc-500 dark:border-zinc-700">No forecasts yet. Run research after history is synced.</p>
+  const cols: { key: SortKey; label: string }[] = [
+    { key: 'symbol', label: 'Symbol' }, { key: 'ltp', label: 'LTP' }, { key: 'score', label: 'AI score' }, { key: 'daily', label: 'Next session' },
+    { key: 'weekly', label: 'Week' }, { key: 'monthly', label: 'Month' }, { key: 'atr', label: 'ATR%' }, { key: 'rsi', label: 'RSI' },
+  ]
+  return (
+    <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+      <table className="w-full text-xs">
+        <thead>
+          <tr className="border-b border-zinc-100 text-left text-[10px] uppercase tracking-wide text-zinc-400 dark:border-zinc-800">
+            {cols.map(c => (
+              <th key={c.key} className="px-3 py-2">
+                <button onClick={() => onSort(c.key)} className="flex items-center gap-1 font-semibold uppercase hover:text-zinc-700 dark:hover:text-zinc-200">
+                  {c.label}
+                  <span aria-hidden>{sort.key === c.key ? (sort.dir === 'asc' ? '▲' : '▼') : '↕'}</span>
+                </button>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(p => {
+            const live = ltp[p.symbol]
+            return (
+              <tr key={p.symbol} className="border-b border-zinc-50 dark:border-zinc-800/50">
+                <td className="px-3 py-2">
+                  <button className="font-semibold text-indigo-600 hover:underline" onClick={() => onPick(p.symbol)}>{p.symbol}</button>
+                </td>
+                <td className="px-3 py-2 font-mono">
+                  {live ? (
+                    <>₹{num(live.ltp)} <span className={`text-[11px] ${tone(live.pct_change)}`}>{pct(live.pct_change)}</span></>
+                  ) : (
+                    <span className="text-zinc-400">₹{num(p.reference_price)} <span className="text-[10px]">(last close)</span></span>
+                  )}
+                </td>
+                <td className="px-3 py-2">
+                  {p.ai_score === null || p.ai_score === undefined ? (
+                    <span className="text-zinc-400">—</span>
+                  ) : (
+                    <span title={p.ai_band ?? ''}>
+                      <span className="font-mono font-semibold">{p.ai_score}</span>{' '}
+                      <span className={`text-[10px] ${p.ai_side === 'SELL' ? 'text-red-500' : 'text-emerald-600 dark:text-emerald-400'}`}>{p.ai_side}</span>
+                    </span>
+                  )}
+                </td>
+                <td className="px-3 py-2"><HorizonCell h={p.daily} /></td>
+                <td className="px-3 py-2"><HorizonCell h={p.weekly} /></td>
+                <td className="px-3 py-2"><HorizonCell h={p.monthly} /></td>
+                <td className="px-3 py-2">{p.atr_pct === null ? '—' : `${p.atr_pct}%`}</td>
+                <td className="px-3 py-2">{num(p.rsi14, 1)}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 export default function CandidatesView() {
   const router = useRouter()
   const [token, setToken] = useState('')
@@ -124,6 +220,9 @@ export default function CandidatesView() {
   const [job, setJob] = useState<string>('')
   const [err, setErr] = useState<string | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
+  const [ltp, setLtp] = useState<Record<string, { ltp: number; pct_change: number | null; as_of: string | null }>>({})
+  const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'monthly', dir: 'desc' })
+  const forecastRows = useMemo(() => sortForecasts(summary?.predictions ?? [], ltp, sort), [summary, ltp, sort])
 
   const load = useCallback(async (t: string) => {
     setErr(null)
@@ -143,6 +242,17 @@ export default function CandidatesView() {
     load(t)
     getMe(t).then(u => setIsAdmin(u.role === 'admin')).catch(() => setIsAdmin(false))
   }, [router, load])
+
+  // Live LTP for the symbols in the forecast table; refreshed every minute.
+  const forecastSymbols = (summary?.predictions ?? []).map(p => p.symbol).join(',')
+  useEffect(() => {
+    if (!token || !forecastSymbols) return
+    const symbols = forecastSymbols.split(',').slice(0, 100)
+    const fetchLtp = () => getResearchLtp(token, symbols).then(r => setLtp(r.prices)).catch(() => undefined)
+    fetchLtp()
+    const id = setInterval(fetchLtp, 60000)
+    return () => clearInterval(id)
+  }, [token, forecastSymbols])
 
   // Poll a running research job until it finishes, then reload the results.
   useEffect(() => {
@@ -177,10 +287,10 @@ export default function CandidatesView() {
   if (!authChecked) return null
 
   const preds = new Map((summary?.predictions ?? []).map(p => [p.symbol, p]))
-  const topMonth = [...(summary?.predictions ?? [])]
-    .filter(p => p.monthly)
-    .sort((a, b) => (b.monthly?.expected_return_pct ?? 0) - (a.monthly?.expected_return_pct ?? 0))
-    .slice(0, 25)
+
+  function toggleSort(key: SortKey) {
+    setSort(prev => (prev.key === key ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'symbol' ? 'asc' : 'desc' }))
+  }
 
   return (
     <div className="min-h-full bg-zinc-50 dark:bg-zinc-950">
@@ -238,15 +348,12 @@ export default function CandidatesView() {
 
         <section className="space-y-3">
           <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">Price forecasts: next session, week and month</h2>
-          <Table
-            head={['Symbol', 'Last close', 'Next session', 'Week', 'Month', 'ATR%', 'RSI']}
-            rows={topMonth.map(p => [
-              <button key="s" className="font-semibold text-indigo-600 hover:underline" onClick={() => setSelected(p.symbol)}>{p.symbol}</button>,
-              `â‚¹${num(p.reference_price)}`, <HorizonCell key="d" h={p.daily} />, <HorizonCell key="w" h={p.weekly} />,
-              <HorizonCell key="m" h={p.monthly} />, p.atr_pct === null ? 'â€”' : `${p.atr_pct}%`, num(p.rsi14, 1),
-            ])}
-            empty="No forecasts yet. Run research after history is synced." />
-          <p className="text-xs text-zinc-500">Sorted by the month forecast. Each price comes with an interval and the model&apos;s probability of an up move.</p>
+          <ForecastTable rows={forecastRows} ltp={ltp} sort={sort} onSort={toggleSort} onPick={setSelected} />
+          <p className="text-xs text-zinc-500">
+            LTP is the live last-traded price from NSE, refreshed every minute. AI score (0–100) is a ranking aid from the
+            transparent score weights, not a probability of profit. Forecasts are model estimates with an interval.
+            Click a column header to sort; click again to reverse.
+          </p>
         </section>
 
         <section className="space-y-3">

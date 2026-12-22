@@ -159,7 +159,7 @@ function StockPanel({ token, symbol, pred, live, onClose }: { token: string; sym
         <>
           <p className="text-xs text-zinc-500">ATR14 {num(data.atr14)} · RSI14 {num(data.rsi14, 1)}</p>
           <Table head={['Date', 'Open', 'High', 'Low', 'Close', 'Volume']}
-            rows={[...data.bars].reverse().slice(0, 20).map(b => [b.date, num(b.open), num(b.high), num(b.low), num(b.close), b.volume.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })])}
+            rows={[...data.bars].reverse().slice(0, 20).map(b => [b.date, num(b.open), num(b.high), num(b.low), num(b.close), b.volume.toLocaleString('en-IN')])}
             empty="No history yet. Run research to sync prices." />
         </>
       )}

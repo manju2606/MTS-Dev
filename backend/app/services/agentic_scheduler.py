@@ -19,6 +19,7 @@ from app.domain.services.agentic_paper.calendar import is_market_hours, is_tradi
 from app.domain.services.agentic_paper.exits import Bar
 from app.infra.db.session import AsyncSessionLocal
 from app.services import agentic_insights_service as insights
+from app.services import agentic_intraday_service as intraday_svc
 from app.services import agentic_model_service as ms
 from app.services import agentic_notifications as notify
 from app.services import agentic_paper_scanner as scanner
@@ -108,6 +109,29 @@ async def job_exit_check() -> None:
         await db.commit()
         if exits:
             log.info("agentic_exit_check", exits=len(exits))
+
+
+INTRADAY_UNIVERSE_LIMIT = 30
+
+
+async def job_intraday_scan() -> None:
+    """Every 5 minutes during the entry window: intraday signals on closed 5-minute candles."""
+    now = datetime.now(IST)
+    if not is_market_hours(now) or not _before_entry_cutoff(now):
+        return
+    async with AsyncSessionLocal() as db:
+        if not await _engine_active(db):
+            return
+        p = await svc.get_or_create_portfolio(db)
+        try:
+            symbols = await scanner.default_universe(INTRADAY_UNIVERSE_LIMIT)
+        except Exception:
+            symbols = await scanner.last_good_universe(db) or []
+        if not symbols:
+            return
+        results = await intraday_svc.intraday_entries(db, p, symbols[:INTRADAY_UNIVERSE_LIMIT])
+        await db.commit()
+        log.info("agentic_intraday_scan", symbols=len(symbols), evaluated=len(results))
 
 
 async def job_scan_cycle() -> None:
@@ -338,6 +362,14 @@ AGENT_JOBS: list[dict] = [
         "func": lambda: job_exit_check(),
         "gate": _market_gate,
         "trigger": dict(day_of_week="mon-fri", hour="9-15", minute="*", second=20),
+    },
+    {
+        "id": "agentic_intraday_scan",
+        "label": "Intraday signals (5-minute candles)",
+        "schedule": "Every 5 minutes, 09:15-15:15",
+        "func": lambda: job_intraday_scan(),
+        "gate": _market_gate,
+        "trigger": dict(day_of_week="mon-fri", hour="9-15", minute="*/5", second=50),
     },
     {
         "id": "agentic_scan_cycle",

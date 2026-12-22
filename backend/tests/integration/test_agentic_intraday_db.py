@@ -1,0 +1,153 @@
+"""Intraday signals placed as paper entries, against real PostgreSQL. Bars and quotes stubbed."""
+
+import os
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from app.domain.services.agentic_paper.execution import Quote
+from app.domain.services.intraday import signals as S
+from app.infra.db.agentic_paper_models import AgentActivityLogORM, PaperOrderORM
+from app.services import agentic_intraday_service as intraday
+from app.services import agentic_paper_scanner as scanner
+from app.services import agentic_paper_service as svc
+
+pytestmark = pytest.mark.asyncio(loop_scope="session")
+URL = os.getenv(
+    "TEST_DATABASE_URL", "postgresql+asyncpg://mts:mts_password@127.0.0.1:5435/mts_test"
+)
+engine = create_async_engine(URL)
+Session = async_sessionmaker(engine, expire_on_commit=False)
+
+
+def _breakout_bars() -> list[S.Bar]:
+    bars = [S.Bar(100, 100.4, 99.6, 100, 1000) for _ in range(20)]
+    bars.append(S.Bar(100, 101, 99.9, 105, 1000))
+    return bars
+
+
+async def _reset() -> None:
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "TRUNCATE paper_trades, paper_positions, paper_orders, paper_transactions, "
+                "paper_pnl_history, agent_activity_logs, risk_events RESTART IDENTITY CASCADE"
+            )
+        )
+        await conn.execute(
+            text(
+                "UPDATE paper_portfolios SET cash = starting_capital, "
+                "peak_equity = starting_capital, paused = false, emergency_stop = false"
+            )
+        )
+
+
+def _quote(ltp: str) -> Quote:
+    return Quote(
+        bid=Decimal(ltp) - Decimal("0.05"),
+        ask=Decimal(ltp) + Decimal("0.05"),
+        ltp=Decimal(ltp),
+        volume_available=10**6,
+        age_seconds=5.0,
+    )
+
+
+async def test_breakout_becomes_a_paper_intraday_entry_once_per_day(monkeypatch):
+    await _reset()
+
+    async def bars(_sym):
+        return _breakout_bars()
+
+    async def quote(_sym):
+        return _quote("105")
+
+    monkeypatch.setattr(intraday, "fetch_bars", bars)
+    monkeypatch.setattr(scanner, "nse_quote", quote)
+
+    async with Session() as db:
+        p = await svc.get_or_create_portfolio(db)
+        first = await intraday.intraday_entries(db, p, ["AAA"])
+        await db.commit()
+    assert any(r["strategy"] == "opening_range_breakout" for r in first)
+    async with Session() as db:
+        after_first = await _order_count(db, "AAA")
+
+    async with Session() as db:
+        p = await svc.get_or_create_portfolio(db)
+        await intraday.intraday_entries(db, p, ["AAA"])
+        await db.commit()
+    async with Session() as db:
+        after_second = await _order_count(db, "AAA")
+        logs = (
+            (
+                await db.execute(
+                    select(AgentActivityLogORM).where(AgentActivityLogORM.agent == "intraday")
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert after_first == 1
+    assert after_second == after_first  # a second run on the same day places nothing new
+    assert any(entry.action == "SIGNAL_EVALUATED" for entry in logs)
+
+
+async def _order_count(db, symbol: str) -> int:
+    rows = (await db.execute(select(PaperOrderORM).where(PaperOrderORM.symbol == symbol))).scalars()
+    return len(rows.all())
+
+
+async def test_stale_signal_is_refused_and_logged(monkeypatch):
+    await _reset()
+
+    async def bars(_sym):
+        return _breakout_bars()
+
+    async def quote(_sym):
+        return _quote("112")  # 6.7% away from the 105 signal price
+
+    monkeypatch.setattr(intraday, "fetch_bars", bars)
+    monkeypatch.setattr(scanner, "nse_quote", quote)
+
+    async with Session() as db:
+        p = await svc.get_or_create_portfolio(db)
+        out = await intraday.intraday_entries(db, p, ["BBB"])
+        await db.commit()
+    assert out == []
+    async with Session() as db:
+        orders = (
+            (await db.execute(select(PaperOrderORM).where(PaperOrderORM.symbol == "BBB")))
+            .scalars()
+            .all()
+        )
+        logs = (
+            (
+                await db.execute(
+                    select(AgentActivityLogORM).where(AgentActivityLogORM.action == "SIGNAL_STALE")
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert orders == []
+    assert logs
+
+
+async def test_missing_quote_places_nothing(monkeypatch):
+    await _reset()
+
+    async def bars(_sym):
+        return _breakout_bars()
+
+    async def quote(_sym):
+        return None
+
+    monkeypatch.setattr(intraday, "fetch_bars", bars)
+    monkeypatch.setattr(scanner, "nse_quote", quote)
+    async with Session() as db:
+        p = await svc.get_or_create_portfolio(db)
+        out = await intraday.intraday_entries(db, p, ["CCC"])
+        await db.commit()
+    assert out == []

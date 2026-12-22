@@ -565,3 +565,38 @@ async def daily_summary(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="day must be YYYY-MM-DD") from exc
     return await ds.build_summary(db, target)
+
+
+@router.get("/agents")
+async def agents_status(_: CurrentUser, db: DBSession) -> list[dict]:
+    """Each scheduled agent with its last run: ran, skipped, or failed."""
+    from sqlalchemy import select as _select
+
+    from app.infra.db.agentic_paper_models import AgentJobRunORM
+    from app.services.agentic_scheduler import AGENT_JOBS
+
+    out = []
+    for spec in AGENT_JOBS:
+        last = (
+            (
+                await db.execute(
+                    _select(AgentJobRunORM)
+                    .where(AgentJobRunORM.job_id == spec["id"])
+                    .order_by(AgentJobRunORM.started_at.desc())
+                    .limit(1)
+                )
+            )
+            .scalars()
+            .first()
+        )
+        out.append(
+            {
+                "id": spec["id"],
+                "label": spec["label"],
+                "schedule": spec["schedule"],
+                "last_run": last.started_at.isoformat() if last else None,
+                "status": last.status if last else "NOT RUN YET",
+                "detail": last.detail if last else None,
+            }
+        )
+    return out

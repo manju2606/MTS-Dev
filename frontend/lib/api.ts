@@ -7007,3 +7007,9 @@ export type DailySummary = {
 }
 export const getDailySummary = (t: string, day?: string) =>
   agenticFetch<DailySummary>(t, `/daily-summary${day ? `?day=${encodeURIComponent(day)}` : ''}`)
+
+export type AgentStatus = {
+  id: string; label: string; schedule: string; last_run: string | null
+  status: 'OK' | 'SKIPPED' | 'FAILED' | 'NOT RUN YET'; detail: string | null
+}
+export const getAgentStatuses = (t: string) => agenticFetch<AgentStatus[]>(t, '/agents')

@@ -14,6 +14,8 @@ import {
   getAgenticAccuracy,
   getAgenticEmails,
   getDailySummary,
+  getAgentStatuses,
+  type AgentStatus,
   getSavedCalls,
   type DailySummary,
   type SavedCall,
@@ -237,6 +239,7 @@ export default function AgenticPaperView() {
   const [activity, setActivity] = useState<AgenticActivity[]>([])
   const [risk, setRisk] = useState<AgenticRiskEvent[]>([])
   const [emails, setEmails] = useState<AgenticEmail[]>([])
+  const [agents, setAgents] = useState<AgentStatus[]>([])
   const [ltp, setLtp] = useState<Record<string, { ltp: number; pct_change: number | null }>>({})
   const [accuracy, setAccuracy] = useState<{ evaluated: number; directional_accuracy: number | null } | null>(null)
 
@@ -250,6 +253,7 @@ export default function AgenticPaperView() {
       ])
       setOverview(ov); setPositions(pos); setTrades(tr); setOrders(ord); setLedger(led)
       setPredictions(pred); setScan(sc); setActivity(act); setRisk(rk); setEmails(em); setAccuracy(acc)
+      getAgentStatuses(t).then(setAgents).catch(() => undefined)
       writePageCache(CACHE_KEY, { overview: ov, positions: pos, trades: tr, orders: ord, ledger: led, predictions: pred, scan: sc, activity: act, risk: rk, emails: em, accuracy: acc })
     } catch (e) {
       if (e instanceof Error && e.message.includes('disabled')) setDisabled(true)
@@ -465,6 +469,23 @@ export default function AgenticPaperView() {
               <Table head={['Time', 'Code', 'Symbol', 'Message']}
                 rows={risk.map(r => [new Date(r.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }), r.code, r.symbol ?? '—', r.message])}
                 empty="No risk events. The Risk Agent has not vetoed anything." />
+            )}
+
+            {tab === 'overview' && (
+              <section className="mb-4 space-y-2">
+                <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">Agents</h2>
+                <Table
+                  head={['Agent', 'Schedule', 'Last run', 'Status', 'Detail']}
+                  rows={agents.map(a => [
+                    a.label, a.schedule,
+                    a.last_run ? new Date(a.last_run).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '—',
+                    <span key="s" className={`rounded px-2 py-0.5 text-[11px] font-bold ${
+                      a.status === 'OK' ? 'bg-emerald-600 text-white' : a.status === 'FAILED' ? 'bg-red-600 text-white'
+                      : a.status === 'SKIPPED' ? 'bg-zinc-300 text-zinc-800 dark:bg-zinc-700 dark:text-zinc-100' : 'bg-zinc-100 text-zinc-500'}`}>{a.status}</span>,
+                    <span key="d" className="text-zinc-500">{a.detail ?? '—'}</span>,
+                  ])}
+                  empty="No agents registered." />
+              </section>
             )}
 
             {tab === 'history' && <HistoryPanel token={token} />}

@@ -342,3 +342,17 @@ class ResearchJobORM(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     summary: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class AgentJobRunORM(Base):
+    """One row per scheduled agent run: whether it ran, was skipped, or failed, and why."""
+
+    __tablename__ = "agent_job_runs"
+    __table_args__ = (Index("ix_agent_job_runs_job_started", "job_id", "started_at"),)
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    job_id: Mapped[str] = mapped_column(String(60), nullable=False)
+    started_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    status: Mapped[str] = mapped_column(String(10), nullable=False)  # OK | SKIPPED | FAILED
+    detail: Mapped[str | None] = mapped_column(Text, nullable=True)

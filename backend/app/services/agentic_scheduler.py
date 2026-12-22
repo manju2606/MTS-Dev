@@ -6,6 +6,7 @@ Each job opens its own database session and records its outcome in the activity 
 
 from __future__ import annotations
 
+import uuid
 from datetime import date, datetime, timedelta
 from decimal import Decimal as D
 from zoneinfo import ZoneInfo
@@ -268,71 +269,146 @@ async def job_flush_email() -> None:
         await db.commit()
 
 
+# ── Agent registry: one entry per scheduled job, shared by the scheduler and the status page ──
+
+
+def _market_gate() -> tuple[bool, str]:
+    now = datetime.now(IST)
+    return is_market_hours(now), "outside market hours (09:15-15:30 IST, trading days)"
+
+
+def _trading_day_gate() -> tuple[bool, str]:
+    return is_trading_day(datetime.now(IST).date()), "not a trading day"
+
+
+def _always_gate() -> tuple[bool, str]:
+    return True, ""
+
+
+AGENT_JOBS: list[dict] = [
+    {
+        "id": "agentic_pre_market",
+        "label": "Pre-market check",
+        "schedule": "Mon-Fri 08:45",
+        "func": lambda: job_pre_market(),
+        "gate": _trading_day_gate,
+        "trigger": dict(day_of_week="mon-fri", hour=8, minute=45),
+    },
+    {
+        "id": "agentic_exit_check",
+        "label": "Exit and stop check",
+        "schedule": "Every minute, 09:15-15:30",
+        "func": lambda: job_exit_check(),
+        "gate": _market_gate,
+        "trigger": dict(day_of_week="mon-fri", hour="9-15", minute="*", second=20),
+    },
+    {
+        "id": "agentic_scan_cycle",
+        "label": "Scanner and entries",
+        "schedule": "Every 5 minutes, 09:15-15:15",
+        "func": lambda: job_scan_cycle(),
+        "gate": _market_gate,
+        "trigger": dict(day_of_week="mon-fri", hour="9-15", minute="*/5", second=45),
+    },
+    {
+        "id": "agentic_btst_open",
+        "label": "BTST entries at the open",
+        "schedule": "Mon-Fri 09:20",
+        "func": lambda: job_btst_open(),
+        "gate": _market_gate,
+        "trigger": dict(day_of_week="mon-fri", hour=9, minute=20),
+    },
+    {
+        "id": "agentic_post_market",
+        "label": "Post-market: BTST calls, outcomes, daily report",
+        "schedule": "Mon-Fri 15:40",
+        "func": lambda: job_post_market(),
+        "gate": _trading_day_gate,
+        "trigger": dict(day_of_week="mon-fri", hour=15, minute=40),
+    },
+    {
+        "id": "agentic_weekly_report",
+        "label": "Weekly report",
+        "schedule": "Fri 15:50",
+        "func": lambda: job_weekly_report(),
+        "gate": _trading_day_gate,
+        "trigger": dict(day_of_week="fri", hour=15, minute=50),
+    },
+    {
+        "id": "agentic_monthly_report",
+        "label": "Monthly report",
+        "schedule": "1st of month 09:00",
+        "func": lambda: job_monthly_report(),
+        "gate": _always_gate,
+        "trigger": dict(day=1, hour=9, minute=0),
+    },
+    {
+        "id": "agentic_research_nightly",
+        "label": "Nightly research refresh",
+        "schedule": "Mon-Fri 16:05",
+        "func": lambda: job_research_nightly(),
+        "gate": _trading_day_gate,
+        "trigger": dict(day_of_week="mon-fri", hour=16, minute=5),
+    },
+    {
+        "id": "agentic_email_flush",
+        "label": "Email sender",
+        "schedule": "Every 2 minutes",
+        "func": lambda: job_flush_email(),
+        "gate": _always_gate,
+        "trigger": dict(minute="*/2"),
+    },
+]
+
+
+async def _record_run(job_id: str, started: datetime, status: str, detail: str) -> None:
+    from app.infra.db.agentic_paper_models import AgentJobRunORM
+
+    async with AsyncSessionLocal() as db:
+        db.add(
+            AgentJobRunORM(
+                id=uuid.uuid4(),
+                job_id=job_id,
+                started_at=started,
+                finished_at=datetime.now(IST).replace(tzinfo=None),
+                status=status,
+                detail=detail[:500] if detail else None,
+            )
+        )
+        await db.commit()
+
+
+def _recorded(spec: dict):
+    """Wrap a job so every run leaves a row: OK, SKIPPED (with reason), or FAILED (with error)."""
+
+    async def run() -> None:
+        started = datetime.now(IST).replace(tzinfo=None)
+        ok, reason = spec["gate"]()
+        if not ok:
+            await _record_run(spec["id"], started, "SKIPPED", reason)
+            return
+        try:
+            await spec["func"]()
+            await _record_run(spec["id"], started, "OK", "ran")
+        except Exception as exc:
+            log.error("agentic_job_failed", job=spec["id"], error=str(exc)[:200])
+            await _record_run(
+                spec["id"], started, "FAILED", f"{type(exc).__name__}: {str(exc)[:300]}"
+            )
+
+    run.__name__ = spec["id"]
+    return run
+
+
 def register_agentic_jobs(scheduler) -> None:
     """Add the agentic jobs to the existing scheduler. Does nothing unless the flag is on."""
     if not settings.AGENTIC_PAPER_ENABLED:
         return
-    tz = "Asia/Kolkata"
-    scheduler.add_job(
-        job_pre_market,
-        CronTrigger(day_of_week="mon-fri", hour=8, minute=45, timezone=tz),
-        id="agentic_pre_market",
-        replace_existing=True,
-        max_instances=1,
-    )
-    scheduler.add_job(
-        job_exit_check,
-        CronTrigger(day_of_week="mon-fri", hour="9-15", minute="*", second=20, timezone=tz),
-        id="agentic_exit_check",
-        replace_existing=True,
-        max_instances=1,
-    )
-    scheduler.add_job(
-        job_scan_cycle,
-        CronTrigger(day_of_week="mon-fri", hour="9-15", minute="*/5", second=45, timezone=tz),
-        id="agentic_scan_cycle",
-        replace_existing=True,
-        max_instances=1,
-    )
-    scheduler.add_job(
-        job_btst_open,
-        CronTrigger(day_of_week="mon-fri", hour=9, minute=20, timezone=tz),
-        id="agentic_btst_open",
-        replace_existing=True,
-        max_instances=1,
-    )
-    scheduler.add_job(
-        job_post_market,
-        CronTrigger(day_of_week="mon-fri", hour=15, minute=40, timezone=tz),
-        id="agentic_post_market",
-        replace_existing=True,
-        max_instances=1,
-    )
-    scheduler.add_job(
-        job_weekly_report,
-        CronTrigger(day_of_week="fri", hour=15, minute=50, timezone=tz),
-        id="agentic_weekly_report",
-        replace_existing=True,
-        max_instances=1,
-    )
-    scheduler.add_job(
-        job_monthly_report,
-        CronTrigger(day=1, hour=9, minute=0, timezone=tz),
-        id="agentic_monthly_report",
-        replace_existing=True,
-        max_instances=1,
-    )
-    scheduler.add_job(
-        job_research_nightly,
-        CronTrigger(day_of_week="mon-fri", hour=16, minute=5, timezone=tz),
-        id="agentic_research_nightly",
-        replace_existing=True,
-        max_instances=1,
-    )
-    scheduler.add_job(
-        job_flush_email,
-        CronTrigger(minute="*/2", timezone=tz),
-        id="agentic_email_flush",
-        replace_existing=True,
-        max_instances=1,
-    )
+    for spec in AGENT_JOBS:
+        scheduler.add_job(
+            _recorded(spec),
+            CronTrigger(timezone="Asia/Kolkata", **spec["trigger"]),
+            id=spec["id"],
+            replace_existing=True,
+            max_instances=1,
+        )

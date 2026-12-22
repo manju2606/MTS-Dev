@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { readPageCache, writePageCache } from '@/lib/page-cache'
+import { getResearchLtp } from '@/lib/api'
 import { useRouter } from 'next/navigation'
 import { NavBar } from '@/components/nav-bar'
 import {
@@ -52,7 +53,8 @@ const TABS: { key: Tab; label: string }[] = [
 ]
 
 const money = (v: number | null | undefined) =>
-  v === null || v === undefined ? 'â€”' : `â‚¹${v.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
+  v === null || v === undefined ? '—' : `₹${v.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
+const pctText = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(2)}%`)
 const signed = (v: number | null | undefined) =>
   v === null || v === undefined ? 'text-zinc-500' : v > 0 ? 'text-emerald-600 dark:text-emerald-400' : v < 0 ? 'text-red-500' : 'text-zinc-500'
 
@@ -156,6 +158,7 @@ export default function AgenticPaperView() {
   const [activity, setActivity] = useState<AgenticActivity[]>([])
   const [risk, setRisk] = useState<AgenticRiskEvent[]>([])
   const [emails, setEmails] = useState<AgenticEmail[]>([])
+  const [ltp, setLtp] = useState<Record<string, { ltp: number; pct_change: number | null }>>({})
   const [accuracy, setAccuracy] = useState<{ evaluated: number; directional_accuracy: number | null } | null>(null)
 
   const loadAll = useCallback(async (t: string) => {
@@ -196,6 +199,16 @@ export default function AgenticPaperView() {
     try { await fn(); await loadAll(token) } catch (e) { setErr(e instanceof Error ? e.message : 'Action failed') } finally { setBusy(false) }
   }
 
+  // Live LTP for symbols shown on this page; refreshed every minute.
+  const tableSymbols = [...new Set([...predictions.map(p => p.symbol), ...positions.map(p => p.symbol)])].slice(0, 100).join(',')
+  useEffect(() => {
+    if (!token || !tableSymbols) return
+    const fetchLtp = () => getResearchLtp(token, tableSymbols.split(',')).then(r => setLtp(r.prices)).catch(() => undefined)
+    fetchLtp()
+    const id = setInterval(fetchLtp, 60000)
+    return () => clearInterval(id)
+  }, [token, tableSymbols])
+
   // Refresh every 30 seconds while the page is open.
   useEffect(() => {
     if (!token) return
@@ -214,7 +227,7 @@ export default function AgenticPaperView() {
         <div className="flex flex-wrap items-end gap-3">
           <div>
             <h1 className="text-lg font-semibold text-zinc-900 dark:text-zinc-50">Agentic Paper Trading</h1>
-            <p className="text-xs text-zinc-400">Autonomous simulated trading on â‚¹1,00,000 virtual capital Â· NSE</p>
+            <p className="text-xs text-zinc-400">Autonomous simulated trading on ₹1,00,000 virtual capital · NSE</p>
           </div>
           <button onClick={() => loadAll(token)} className={`${pillCls} ml-auto border border-zinc-200 bg-white text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200`}>Refresh</button>
         </div>
@@ -271,8 +284,8 @@ export default function AgenticPaperView() {
                   <Stat label="Today" value={money(overview.daily_pnl)} tone={signed(overview.daily_pnl)} />
                   <Stat label="This week" value={money(overview.weekly_pnl)} tone={signed(overview.weekly_pnl)} />
                   <Stat label="Open / closed" value={`${overview.open_positions} / ${overview.closed_trades}`} />
-                  <Stat label="Win rate" value={overview.win_rate === null ? 'â€”' : `${overview.win_rate}%`} />
-                  <Stat label="Directional accuracy" value={accuracy?.directional_accuracy == null ? 'â€”' : `${(accuracy.directional_accuracy * 100).toFixed(1)}%`} />
+                  <Stat label="Win rate" value={overview.win_rate === null ? '—' : `${overview.win_rate}%`} />
+                  <Stat label="Directional accuracy" value={accuracy?.directional_accuracy == null ? '—' : `${(accuracy.directional_accuracy * 100).toFixed(1)}%`} />
                   <Stat label="Predictions scored" value={String(accuracy?.evaluated ?? 0)} />
                   <Stat label="Ledger" value={ledger?.reconciles ? 'Reconciled' : 'MISMATCH'} tone={ledger?.reconciles ? 'text-emerald-600' : 'text-red-500'} />
                 </div>
@@ -285,7 +298,7 @@ export default function AgenticPaperView() {
               <section className="space-y-3">
                 {!scan ? <p className="text-sm text-zinc-500">No scan has run yet. Run one from the controls above.</p> : (
                   <>
-                    <p className="text-xs text-zinc-500">Run {scan.status} Â· universe {scan.universe_size} Â· {new Date(scan.started_at).toLocaleString('en-IN')}</p>
+                    <p className="text-xs text-zinc-500">Run {scan.status} · universe {scan.universe_size} · {new Date(scan.started_at).toLocaleString('en-IN')}</p>
                     {scan.error && <p className="text-xs text-red-500">{scan.error}</p>}
                     {scan.summary && (
                       <>
@@ -295,7 +308,7 @@ export default function AgenticPaperView() {
                           <Table head={['Top bearish', 'AI score']} rows={(scan.summary.top_bearish ?? []).map(r => [r.symbol, r.score])} />
                         </div>
                         <Table head={['Horizon screen', 'Symbols']}
-                          rows={Object.entries(scan.summary.horizon_screens ?? {}).map(([k, v]) => [k, v.join(', ') || 'â€”'])} />
+                          rows={Object.entries(scan.summary.horizon_screens ?? {}).map(([k, v]) => [k, v.join(', ') || '—'])} />
                       </>
                     )}
                   </>
@@ -304,20 +317,27 @@ export default function AgenticPaperView() {
             )}
 
             {tab === 'predictions' && (
-              <Table head={['Time', 'Symbol', 'Horizon', 'Decision', 'AI score', 'P(up)', 'P(down)', 'Exp. return', 'Model', 'Why']}
+              <Table head={['Time', 'Symbol', 'LTP', 'Expected price', 'Exp. return', 'Horizon', 'Decision', 'AI score', 'P(up)', 'P(down)', 'Model', 'Why']}
                 rows={predictions.map(p => [
-                  new Date(p.predicted_at).toLocaleString('en-IN'), p.symbol, p.horizon, p.decision, p.ai_score,
-                  p.prob_up ?? 'â€”', p.prob_down ?? 'â€”',
-                  p.expected_return_pct === null ? 'â€”' : `${p.expected_return_pct.toFixed(2)}%`,
-                  p.model_version ?? 'none', <span key="w" className="text-zinc-500">{p.explanation}</span>,
+                  new Date(p.predicted_at).toLocaleString('en-IN'), p.symbol,
+                  ltp[p.symbol] ? <span key="l" className="font-mono">{money(ltp[p.symbol].ltp)} <span className={`text-[10px] ${signed(ltp[p.symbol].pct_change)}`}>{pctText(ltp[p.symbol].pct_change)}</span></span> : '—',
+                  money(p.predicted_price), pctText(p.expected_return_pct), p.horizon, p.decision, p.ai_score,
+                  p.prob_up ?? '—', p.prob_down ?? '—', p.model_version ?? 'none',
+                  <span key="w" className="text-zinc-500">{p.explanation}</span>,
                 ])} empty="No predictions yet. Predictions are stored permanently and never overwritten." />
             )}
 
             {tab === 'positions' && (
-              <Table head={['Symbol', 'Side', 'Strategy', 'Qty', 'Avg entry', 'Stop', 'Target 1', 'Target 2', 'T1 hit', 'Invested', 'Opened']}
-                rows={positions.map(p => [p.symbol, p.side, p.strategy, p.quantity, money(p.avg_entry), money(p.stop_loss),
-                  money(p.target1), money(p.target2), p.target1_hit ? 'Yes' : 'No', money(p.invested),
-                  new Date(p.opened_at).toLocaleString('en-IN')])}
+              <Table head={['Symbol', 'Side', 'Strategy', 'Qty', 'Avg entry', 'LTP', 'Unrealized P&L', 'Stop', 'Target 1', 'Target 2', 'T1 hit', 'Invested', 'Opened']}
+                rows={positions.map(p => {
+                  const live = ltp[p.symbol]?.ltp
+                  const unreal = live !== undefined && p.avg_entry !== null
+                    ? (p.side === 'BUY' ? live - p.avg_entry : p.avg_entry - live) * p.quantity : null
+                  return [p.symbol, p.side, p.strategy, p.quantity, money(p.avg_entry), money(live ?? null),
+                    <span key="u" className={signed(unreal)}>{money(unreal)}</span>, money(p.stop_loss),
+                    money(p.target1), money(p.target2), p.target1_hit ? 'Yes' : 'No', money(p.invested),
+                    new Date(p.opened_at).toLocaleString('en-IN')]
+                })}
                 empty="No open paper positions." />
             )}
 
@@ -333,7 +353,7 @@ export default function AgenticPaperView() {
               <Table head={['Time', 'Symbol', 'Side', 'Type', 'Status', 'Req. qty', 'Filled', 'Price', 'Fees', 'Reason']}
                 rows={orders.map(o => [new Date(o.created_at).toLocaleString('en-IN'), o.symbol, o.side, o.order_type,
                   o.status, o.requested_quantity, o.filled_quantity, money(o.executed_price ?? o.requested_price),
-                  money(o.fees), o.reason ?? 'â€”'])} />
+                  money(o.fees), o.reason ?? '—'])} />
             )}
 
             {tab === 'ledger' && ledger && (
@@ -342,27 +362,27 @@ export default function AgenticPaperView() {
                   {ledger.reconciles ? 'Ledger reconciles with cash and positions.' : `Mismatch: ${ledger.issues.join('; ')}`}
                 </p>
                 <Table head={['Time', 'Kind', 'Symbol', 'Qty', 'Cash effect', 'Reference']}
-                  rows={ledger.entries.map(e => [new Date(e.created_at).toLocaleString('en-IN'), e.kind, e.symbol ?? 'â€”',
+                  rows={ledger.entries.map(e => [new Date(e.created_at).toLocaleString('en-IN'), e.kind, e.symbol ?? '—',
                     e.quantity, money(e.cash_delta), e.ref])} />
               </section>
             )}
 
             {tab === 'activity' && (
               <Table head={['Time', 'Agent', 'Action', 'Symbol', 'Detail']}
-                rows={activity.map(a => [new Date(a.created_at).toLocaleString('en-IN'), a.agent, a.action, a.symbol ?? 'â€”',
-                  <span key="d" className="font-mono text-[10px] text-zinc-500">{a.detail ? JSON.stringify(a.detail) : 'â€”'}</span>])} />
+                rows={activity.map(a => [new Date(a.created_at).toLocaleString('en-IN'), a.agent, a.action, a.symbol ?? '—',
+                  <span key="d" className="font-mono text-[10px] text-zinc-500">{a.detail ? JSON.stringify(a.detail) : '—'}</span>])} />
             )}
 
             {tab === 'risk' && (
               <Table head={['Time', 'Code', 'Symbol', 'Message']}
-                rows={risk.map(r => [new Date(r.created_at).toLocaleString('en-IN'), r.code, r.symbol ?? 'â€”', r.message])}
+                rows={risk.map(r => [new Date(r.created_at).toLocaleString('en-IN'), r.code, r.symbol ?? '—', r.message])}
                 empty="No risk events. The Risk Agent has not vetoed anything." />
             )}
 
             {tab === 'emails' && (
               <Table head={['Time', 'Category', 'Subject', 'Status', 'Attempts', 'Error']}
                 rows={emails.map(e => [new Date(e.created_at).toLocaleString('en-IN'), e.category, e.subject, e.status,
-                  e.attempts, e.last_error ?? 'â€”'])} empty="No emails queued yet." />
+                  e.attempts, e.last_error ?? '—'])} empty="No emails queued yet." />
             )}
           </>
         )}

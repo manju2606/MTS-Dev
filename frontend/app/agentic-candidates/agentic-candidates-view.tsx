@@ -21,8 +21,8 @@ import {
 } from '@/lib/api'
 
 const num = (v: number | null | undefined, d = 2) =>
-  v === null || v === undefined || Number.isNaN(v) ? 'â€”' : v.toLocaleString('en-IN', { maximumFractionDigits: d, minimumFractionDigits: d })
-const pct = (v: number | null | undefined) => (v === null || v === undefined ? 'â€”' : `${v > 0 ? '+' : ''}${v.toFixed(2)}%`)
+  v === null || v === undefined || Number.isNaN(v) ? '—' : v.toLocaleString('en-IN', { maximumFractionDigits: d, minimumFractionDigits: d })
+const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(2)}%`)
 const tone = (v: number | null | undefined) => (v === null || v === undefined || v === 0 ? 'text-zinc-500' : v > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500')
 
 function Card({ label, value, sub, subCls }: { label: string; value: string; sub?: string; subCls?: string }) {
@@ -92,11 +92,11 @@ function Table({ head, rows, empty = 'No records yet.' }: { head: string[]; rows
 }
 
 function HorizonCell({ h }: { h: ResearchHorizon | null | undefined }) {
-  if (!h) return <span className="text-zinc-400">â€”</span>
+  if (!h) return <span className="text-zinc-400">—</span>
   return (
     <div>
-      <p className="font-mono font-semibold">â‚¹{num(h.predicted_price)} <span className={`text-[11px] ${tone(h.expected_return_pct)}`}>{pct(h.expected_return_pct)}</span></p>
-      <p className="font-mono text-[10px] text-zinc-500">â‚¹{num(h.interval_low_price, 0)}â€“â‚¹{num(h.interval_high_price, 0)} Â· Pâ†‘ {(h.prob_up * 100).toFixed(0)}%</p>
+      <p className="font-mono font-semibold">₹{num(h.predicted_price)} <span className={`text-[11px] ${tone(h.expected_return_pct)}`}>{pct(h.expected_return_pct)}</span></p>
+      <p className="font-mono text-[10px] text-zinc-500">₹{num(h.interval_low_price, 0)}–₹{num(h.interval_high_price, 0)} · P↑ {(h.prob_up * 100).toFixed(0)}%</p>
     </div>
   )
 }
@@ -111,14 +111,14 @@ function Mood({ mood }: { mood: Record<string, unknown> }) {
     <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
       <Card label="Nifty 50" value={num(live?.last)} sub={pct(live?.percChange)} subCls={tone(live?.percChange)} />
       <Card label="Nifty Bank" value={num(bank?.last)} sub={pct(bank?.percChange)} subCls={tone(bank?.percChange)} />
-      <Card label="India VIX" value={num(vix?.level)} sub={`${pct(vix?.change_1d_pct)} Â· ${vix?.direction_1w ?? 'â€”'} 1W`} />
-      <Card label="Stock breadth" value={breadth?.up_pct !== undefined ? `${breadth.up_pct.toFixed(1)}% up` : 'â€”'} sub={breadth ? `${breadth.up} up Â· ${breadth.down} down Â· ${breadth.reading}` : undefined} />
+      <Card label="India VIX" value={num(vix?.level)} sub={`${pct(vix?.change_1d_pct)} · ${vix?.direction_1w ?? '—'} 1W`} />
+      <Card label="Stock breadth" value={breadth?.up_pct !== undefined ? `${breadth.up_pct.toFixed(1)}% up` : '—'} sub={breadth ? `${breadth.up} up · ${breadth.down} down · ${breadth.reading}` : undefined} />
       <Card label="Nifty P/E" value={num(val?.pe, 1)} sub={val?.pe_percentile_2y !== undefined ? `${Math.round(val.pe_percentile_2y ?? 0)}th pct (2Y)` : undefined} />
     </div>
   )
 }
 
-function StockPanel({ token, symbol, pred, onClose }: { token: string; symbol: string; pred?: ResearchPrediction; onClose: () => void }) {
+function StockPanel({ token, symbol, pred, live, onClose }: { token: string; symbol: string; pred?: ResearchPrediction; live?: { ltp: number; pct_change: number | null }; onClose: () => void }) {
   const [data, setData] = useState<ResearchStock | null>(null)
   const [err, setErr] = useState<string | null>(null)
   useEffect(() => {
@@ -128,6 +128,7 @@ function StockPanel({ token, symbol, pred, onClose }: { token: string; symbol: s
     <section className="space-y-3 rounded-xl border border-indigo-200 bg-white p-4 dark:border-indigo-900 dark:bg-zinc-900">
       <div className="flex items-center gap-3">
         <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">{symbol}</h2>
+        {live && <span className="font-mono text-xs">LTP ₹{num(live.ltp)} <span className={tone(live.pct_change)}>{pct(live.pct_change)}</span></span>}
         <button onClick={onClose} className="ml-auto rounded px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800">Close</button>
       </div>
       {err && <p className="text-xs text-red-500">{err}</p>}
@@ -140,7 +141,7 @@ function StockPanel({ token, symbol, pred, onClose }: { token: string; symbol: s
       )}
       {data && (
         <>
-          <p className="text-xs text-zinc-500">ATR14 {num(data.atr14)} Â· RSI14 {num(data.rsi14, 1)}</p>
+          <p className="text-xs text-zinc-500">ATR14 {num(data.atr14)} · RSI14 {num(data.rsi14, 1)}</p>
           <Table head={['Date', 'Open', 'High', 'Low', 'Close', 'Volume']}
             rows={[...data.bars].reverse().slice(0, 20).map(b => [b.date, num(b.open), num(b.high), num(b.low), num(b.close), b.volume.toLocaleString('en-IN')])}
             empty="No history yet. Run research to sync prices." />
@@ -349,19 +350,19 @@ export default function CandidatesView() {
           <div>
             <h1 className="text-lg font-semibold text-zinc-900 dark:text-zinc-50">Candidates &amp; Research</h1>
             <p className="text-xs text-zinc-400">
-              {summary ? `Prices as of ${summary.as_of ?? 'â€”'} Â· ${summary.analyzed} of ${summary.universe_size} stocks analysed Â· updated ${summary.finished_at ? new Date(summary.finished_at).toLocaleString('en-IN') : 'â€”'}` : 'No research run yet'}
+              {summary ? `Prices as of ${summary.as_of ?? '—'} · ${summary.analyzed} of ${summary.universe_size} stocks analysed · updated ${summary.finished_at ? new Date(summary.finished_at).toLocaleString('en-IN') : '—'}` : 'No research run yet'}
             </p>
           </div>
           {isAdmin && (
             <button onClick={run} disabled={!!job}
               className="ml-auto rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50">
-              {job ? 'Research runningâ€¦' : 'Run research now'}
+              {job ? 'Research running…' : 'Run research now'}
             </button>
           )}
         </div>
 
         <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
-          Research and paper trading only. Forecasts are model estimates with intervals, not promises. The 1â€“3% daily
+          Research and paper trading only. Forecasts are model estimates with intervals, not promises. The 1–3% daily
           figure is a target the tracker measures against, not a result the system can guarantee. Price data comes from NSE and is for personal, non-commercial use.
         </p>
 
@@ -372,28 +373,29 @@ export default function CandidatesView() {
 
         {summary && Object.keys(summary.models).length > 0 && (
           <p className="text-xs text-zinc-500">
-            Models: {Object.entries(summary.models).map(([h, m]) => `${h} ${m.error ? `(${m.error})` : `accuracy ${(Number(m.metrics?.directional_accuracy ?? 0) * 100).toFixed(1)}%`}`).join(' Â· ')}
+            Models: {Object.entries(summary.models).map(([h, m]) => `${h} ${m.error ? `(${m.error})` : `accuracy ${(Number(m.metrics?.directional_accuracy ?? 0) * 100).toFixed(1)}%`}`).join(' · ')}
           </p>
         )}
 
         <section className="space-y-3">
           <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">Candidates for the next session (today or tomorrow)</h2>
           <Table
-            head={['Symbol', 'Side', 'Score', 'Prob', 'Predicted', 'Entry', 'Stop', 'Target 1', 'Target 2', 'R:R', 'Why']}
+            head={['Symbol', 'LTP', 'Side', 'Score', 'Prob', 'Predicted', 'Entry', 'Stop', 'Target 1', 'Target 2', 'R:R', 'Why']}
             rows={(summary?.candidates_next_session ?? []).map((c: ResearchCandidate) => [
               <button key="s" className="font-semibold text-indigo-600 hover:underline" onClick={() => setSelected(c.symbol)}>{c.symbol}</button>,
+              ltp[c.symbol] ? <span key="l" className="font-mono">₹{num(ltp[c.symbol].ltp)} <span className={`text-[10px] ${tone(ltp[c.symbol].pct_change)}`}>{pct(ltp[c.symbol].pct_change)}</span></span> : <span key="l" className="text-zinc-400">—</span>,
               <span key="d" className={`rounded px-1.5 py-0.5 font-semibold ${c.side === 'BUY' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300' : 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'}`}>{c.side}</span>,
-              `${c.score} Â· ${c.band.replace(/_/g, ' ').toLowerCase()}`,
+              `${c.score} · ${c.band.replace(/_/g, ' ').toLowerCase()}`,
               `${(c.probability * 100).toFixed(0)}%`,
-              `â‚¹${num(c.predicted_price)} (${pct(c.expected_return_pct)})`,
-              `â‚¹${num(c.entry)}`, `â‚¹${num(c.stop_loss)}`, `â‚¹${num(c.target1)}`, `â‚¹${num(c.target2)}`,
+              `₹${num(c.predicted_price)} (${pct(c.expected_return_pct)})`,
+              `₹${num(c.entry)}`, `₹${num(c.stop_loss)}`, `₹${num(c.target1)}`, `₹${num(c.target2)}`,
               num(c.risk_reward, 1),
               <span key="w" className="text-zinc-500">{c.reason}</span>,
             ])}
             empty="No candidate passed the score, probability and trend rules. That is a valid outcome: the agent does not force trades." />
         </section>
 
-        {selected && <StockPanel token={token} symbol={selected} pred={preds.get(selected)} onClose={() => setSelected(null)} />}
+        {selected && <StockPanel token={token} symbol={selected} pred={preds.get(selected)} live={ltp[selected]} onClose={() => setSelected(null)} />}
 
         <section className="space-y-3">
           <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">Price forecasts: next session, week and month</h2>
@@ -406,21 +408,21 @@ export default function CandidatesView() {
         </section>
 
         <section className="space-y-3">
-          <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">Target tracker: paper P&amp;L against 1â€“3% a day</h2>
+          <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">Target tracker: paper P&amp;L against 1–3% a day</h2>
           {tracker ? (
             <>
               <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
                 <Card label="Days traded" value={String(tracker.days_traded)} />
-                <Card label="Days in 1â€“3% band" value={`${tracker.days_in_band}`} />
-                <Card label="Average daily return" value={tracker.average_daily_return_pct === null ? 'â€”' : `${tracker.average_daily_return_pct.toFixed(2)}%`} />
-                <Card label="Target" value="1% â€“ 3% a day" sub="measured, not guaranteed" />
+                <Card label="Days in 1–3% band" value={`${tracker.days_in_band}`} />
+                <Card label="Average daily return" value={tracker.average_daily_return_pct === null ? '—' : `${tracker.average_daily_return_pct.toFixed(2)}%`} />
+                <Card label="Target" value="1% – 3% a day" sub="measured, not guaranteed" />
               </div>
               <Table head={['Date', 'Net P&L', 'Return on capital']}
-                rows={[...tracker.series].reverse().map(s => [s.date, `â‚¹${num(s.net_pnl, 0)}`, <span key="r" className={tone(s.return_pct)}>{pct(s.return_pct)}</span>])}
+                rows={[...tracker.series].reverse().map(s => [s.date, `₹${num(s.net_pnl, 0)}`, <span key="r" className={tone(s.return_pct)}>{pct(s.return_pct)}</span>])}
                 empty="No closed paper trades yet. The tracker fills in as the agent trades." />
               <p className="text-xs text-zinc-500">{tracker.note}</p>
             </>
-          ) : <p className="text-sm text-zinc-500">Loading trackerâ€¦</p>}
+          ) : <p className="text-sm text-zinc-500">Loading tracker…</p>}
         </section>
       </main>
     </div>

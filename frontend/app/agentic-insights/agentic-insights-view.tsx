@@ -1,0 +1,335 @@
+'use client'
+
+import { useCallback, useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { NavBar } from '@/components/nav-bar'
+import {
+  getMe,
+  getInsightsAllocation,
+  getInsightsMissed,
+  getInsightsOptimizer,
+  getInsightsQuality,
+  setInsightsSetting,
+  type Allocation,
+  type DecisionQuality,
+  type MissedOpportunities,
+  type Optimizer,
+} from '@/lib/api'
+
+type Tab = 'missed' | 'quality' | 'allocation' | 'optimizer'
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'missed', label: 'Missed opportunities' },
+  { id: 'quality', label: 'Decision quality' },
+  { id: 'allocation', label: 'Capital allocation' },
+  { id: 'optimizer', label: 'Optimizer' },
+]
+
+const num = (v: number | null | undefined, d = 2) =>
+  v === null || v === undefined || Number.isNaN(v)
+    ? '—'
+    : v.toLocaleString('en-IN', { maximumFractionDigits: d, minimumFractionDigits: d })
+const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${(v * 100).toFixed(0)}%`)
+const stamp = (d: Date) => d.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false })
+
+function Panel({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
+  return (
+    <section className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+      <h2 className="text-sm font-semibold">{title}</h2>
+      {note && <p className="mt-1 text-xs text-gray-500">{note}</p>}
+      <div className="mt-3">{children}</div>
+    </section>
+  )
+}
+
+function MissedTab({ token }: { token: string }) {
+  const [data, setData] = useState<MissedOpportunities | null>(null)
+  const [err, setErr] = useState('')
+  const [days, setDays] = useState(7)
+  useEffect(() => {
+    setErr('')
+    getInsightsMissed(token, days).then(setData).catch(e => setErr(e instanceof Error ? e.message : 'Failed to load'))
+  }, [token, days])
+  return (
+    <Panel
+      title="Missed opportunities"
+      note="Calls at or above the entry score that produced no order. Outcomes are hypothetical: they show what would have happened, not what the engine earned."
+    >
+      <div className="mb-3 flex items-center gap-3 text-xs">
+        <label>Days
+          <select className="ml-2 rounded border px-2 py-1" value={days} onChange={e => setDays(Number(e.target.value))}>
+            {[1, 3, 7, 14, 30].map(d => <option key={d} value={d}>{d}</option>)}
+          </select>
+        </label>
+        {data && (
+          <span className="text-gray-500">
+            {data.count} missed · min score {data.min_score} · {data.evaluated} evaluated · {data.would_have_hit_target} would have hit target
+          </span>
+        )}
+      </div>
+      {err && <p className="text-sm text-red-600">{err}</p>}
+      {!data && !err && <p className="text-sm text-gray-500">Loading…</p>}
+      {data && data.items.length === 0 && <p className="text-sm text-gray-500">No missed calls in this window.</p>}
+      {data && data.items.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="text-gray-500"><tr>
+              <th className="p-1">Time (IST)</th><th className="p-1">Symbol</th><th className="p-1">Call</th>
+              <th className="p-1">Score</th><th className="p-1">Ref price</th><th className="p-1">Reason not traded</th>
+              <th className="p-1">Hypothetical result</th>
+            </tr></thead>
+            <tbody>
+              {data.items.map((i, idx) => (
+                <tr key={`${i.symbol}-${i.predicted_at}-${idx}`} className="border-t border-gray-100 dark:border-gray-800">
+                  <td className="p-1">{i.predicted_at.replace('T', ' ')}</td>
+                  <td className="p-1 font-medium">{i.symbol}</td>
+                  <td className={`p-1 ${i.decision === 'BUY' ? 'text-green-700' : 'text-red-700'}`}>{i.decision} · {i.horizon}</td>
+                  <td className="p-1">{i.ai_score}</td>
+                  <td className="p-1">{num(i.reference_price)}</td>
+                  <td className="p-1">{i.reason}</td>
+                  <td className="p-1">
+                    {i.outcome
+                      ? `${i.outcome.return_pct >= 0 ? '+' : ''}${num(i.outcome.return_pct)}% · ${i.outcome.target_hit ? 'target' : i.outcome.stop_hit ? 'stop' : 'neither'}`
+                      : 'not yet evaluated'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Panel>
+  )
+}
+
+function QualityTab({ token }: { token: string }) {
+  const [data, setData] = useState<DecisionQuality | null>(null)
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    getInsightsQuality(token, 30).then(setData).catch(e => setErr(e instanceof Error ? e.message : 'Failed to load'))
+  }, [token])
+  return (
+    <Panel title="Decision quality" note={`Evaluated calls, last 30 days. Groups with fewer than ${data?.min_sample ?? 20} calls are not flagged.`}>
+      {err && <p className="text-sm text-red-600">{err}</p>}
+      {!data && !err && <p className="text-sm text-gray-500">Loading…</p>}
+      {data && data.alerts.length > 0 && (
+        <ul className="mb-3 list-disc pl-5 text-xs text-amber-700">{data.alerts.map(a => <li key={a}>{a}</li>)}</ul>
+      )}
+      {data && data.groups.length === 0 && <p className="text-sm text-gray-500">No evaluated calls yet.</p>}
+      {data && data.groups.length > 0 && (
+        <table className="w-full text-left text-xs">
+          <thead className="text-gray-500"><tr>
+            <th className="p-1">Horizon</th><th className="p-1">Call</th><th className="p-1">AI score</th>
+            <th className="p-1">Calls</th><th className="p-1">Direction right</th><th className="p-1">Hit target</th><th className="p-1">Hit stop</th>
+          </tr></thead>
+          <tbody>
+            {data.groups.map(g => (
+              <tr key={`${g.horizon}-${g.decision}-${g.band}`} className="border-t border-gray-100 dark:border-gray-800">
+                <td className="p-1">{g.horizon}</td>
+                <td className="p-1">{g.decision}</td>
+                <td className="p-1">{g.band}</td>
+                <td className="p-1">{g.n}</td>
+                <td className="p-1">{pct(g.direction_accuracy)}</td>
+                <td className="p-1">{pct(g.target_rate)}</td>
+                <td className="p-1">{pct(g.stop_rate)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Panel>
+  )
+}
+
+function Bar({ used, limit }: { used: number; limit: number }) {
+  const w = limit > 0 ? Math.min(100, (used / limit) * 100) : 0
+  return (
+    <div className="h-2 w-full rounded bg-gray-200 dark:bg-gray-800">
+      <div className={`h-2 rounded ${w >= 100 ? 'bg-red-500' : 'bg-blue-500'}`} style={{ width: `${w}%` }} />
+    </div>
+  )
+}
+
+function AllocationTab({ token }: { token: string }) {
+  const [data, setData] = useState<Allocation | null>(null)
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    getInsightsAllocation(token).then(setData).catch(e => setErr(e instanceof Error ? e.message : 'Failed to load'))
+  }, [token])
+  return (
+    <Panel title="Capital allocation" note="Paper capital only. Shows where the simulated money sits and how much of each loss budget is used.">
+      {err && <p className="text-sm text-red-600">{err}</p>}
+      {!data && !err && <p className="text-sm text-gray-500">Loading…</p>}
+      {data && (
+        <div className="space-y-4 text-xs">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <div>Cash <b>₹{num(data.cash, 0)}</b></div>
+            <div>Invested <b>₹{num(data.invested, 0)}</b> of ₹{num(data.max_exposure, 0)} ({num(data.exposure_used_pct, 1)}%)</div>
+            <div>Open positions <b>{data.open_positions}</b> of {data.max_open_positions}</div>
+            <div>Starting capital <b>₹{num(data.starting_capital, 0)}</b></div>
+          </div>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <div>
+              <div className="mb-1">Daily loss used ₹{num(data.loss_budgets.daily.used, 0)} of ₹{num(data.loss_budgets.daily.limit, 0)}</div>
+              <Bar used={data.loss_budgets.daily.used} limit={data.loss_budgets.daily.limit} />
+            </div>
+            <div>
+              <div className="mb-1">Weekly loss used ₹{num(data.loss_budgets.weekly.used, 0)} of ₹{num(data.loss_budgets.weekly.limit, 0)}</div>
+              <Bar used={data.loss_budgets.weekly.used} limit={data.loss_budgets.weekly.limit} />
+            </div>
+          </div>
+          {data.by_strategy.length === 0 ? (
+            <p className="text-gray-500">No positions or closed trades yet.</p>
+          ) : (
+            <table className="w-full text-left">
+              <thead className="text-gray-500"><tr>
+                <th className="p-1">Strategy</th><th className="p-1">Open</th><th className="p-1">Invested</th>
+                <th className="p-1">Share</th><th className="p-1">Closed</th><th className="p-1">Win rate</th><th className="p-1">Net P&amp;L</th>
+              </tr></thead>
+              <tbody>
+                {data.by_strategy.map(s => (
+                  <tr key={s.strategy} className="border-t border-gray-100 dark:border-gray-800">
+                    <td className="p-1 font-medium">{s.strategy}</td>
+                    <td className="p-1">{s.open_positions}</td>
+                    <td className="p-1">₹{num(s.invested, 0)}</td>
+                    <td className="p-1">{num(s.share_of_invested_pct, 1)}%</td>
+                    <td className="p-1">{s.closed_trades}</td>
+                    <td className="p-1">{s.win_rate === null ? '—' : pct(s.win_rate)}</td>
+                    <td className={`p-1 ${s.net_pnl >= 0 ? 'text-green-700' : 'text-red-700'}`}>₹{num(s.net_pnl, 0)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+    </Panel>
+  )
+}
+
+function Switch({ on, disabled, onChange }: { on: boolean; disabled: boolean; onChange: (next: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      disabled={disabled}
+      onClick={() => onChange(!on)}
+      className={`relative inline-flex h-5 w-9 items-center rounded-full transition ${on ? 'bg-blue-600' : 'bg-gray-300'} ${disabled ? 'cursor-not-allowed opacity-40' : ''}`}
+    >
+      <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition ${on ? 'translate-x-4' : 'translate-x-0.5'}`} />
+    </button>
+  )
+}
+
+function OptimizerTab({ token, isAdmin }: { token: string; isAdmin: boolean }) {
+  const [data, setData] = useState<Optimizer | null>(null)
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState<string | null>(null)
+
+  const load = useCallback(() => {
+    getInsightsOptimizer(token).then(setData).catch(e => setErr(e instanceof Error ? e.message : 'Failed to load'))
+  }, [token])
+  useEffect(() => { load() }, [load])
+
+  async function toggle(key: string, next: boolean) {
+    setBusy(key); setErr('')
+    try {
+      await setInsightsSetting(token, key, next)
+      load()
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Could not change the setting')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <Panel
+      title="Optimizer"
+      note="The optimizer suggests settings from past outcomes. A suggestion changes the engine only when its switch is on. Switching off returns the default. Paper trading only."
+    >
+      {err && <p className="mb-2 text-sm text-red-600">{err}</p>}
+      {!data && !err && <p className="text-sm text-gray-500">Loading…</p>}
+      {data && (
+        <>
+          <table className="w-full text-left text-xs">
+            <thead className="text-gray-500"><tr>
+              <th className="p-1">Setting</th><th className="p-1">Default</th><th className="p-1">Engine now</th>
+              <th className="p-1">Suggestion</th><th className="p-1">Apply</th>
+            </tr></thead>
+            <tbody>
+              {data.settings.map(s => {
+                const canToggle = isAdmin && (s.applied || s.suggestion !== null) && busy === null
+                return (
+                  <tr key={s.key} className="border-t border-gray-100 align-top dark:border-gray-800">
+                    <td className="p-1 font-medium">{s.label}</td>
+                    <td className="p-1">{num(s.default, 2)}</td>
+                    <td className="p-1">{num(s.current, 2)}{s.applied && <span className="ml-1 text-blue-700">(applied)</span>}</td>
+                    <td className="p-1">
+                      {s.suggestion ? (
+                        <>
+                          <div>Suggest <b>{num(s.suggestion.suggested, 2)}</b> <span className="text-gray-500">({s.suggestion.sample} samples)</span></div>
+                          <div className="text-gray-500">{s.suggestion.reason}</div>
+                        </>
+                      ) : <span className="text-gray-500">No suggestion from current data</span>}
+                    </td>
+                    <td className="p-1">
+                      <Switch on={s.applied} disabled={!canToggle || busy === s.key} onChange={next => toggle(s.key, next)} />
+                      {!isAdmin && <div className="mt-1 text-gray-400">admin only</div>}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          <p className="mt-3 text-xs text-gray-500">Window: last {data.window_days} days · minimum {data.min_sample} samples per suggestion</p>
+        </>
+      )}
+    </Panel>
+  )
+}
+
+export default function InsightsView() {
+  const router = useRouter()
+  const [token, setToken] = useState('')
+  const [isAdmin, setIsAdmin] = useState(false)
+  const [tab, setTab] = useState<Tab>('missed')
+  const [loadedAt, setLoadedAt] = useState<string>('')
+
+  useEffect(() => {
+    const t = localStorage.getItem('mts_token')
+    if (!t) { router.replace('/login'); return }
+    setToken(t)
+    setLoadedAt(stamp(new Date()))
+    getMe(t).then(u => setIsAdmin(u.role === 'admin')).catch(() => setIsAdmin(false))
+  }, [router])
+
+  return (
+    <div className="min-h-screen bg-gray-50 dark:bg-gray-950">
+      <NavBar active="Insights" />
+      <main className="mx-auto max-w-6xl space-y-4 p-4">
+        <header className="flex items-center justify-between">
+          <div>
+            <h1 className="text-lg font-semibold">Agentic insights</h1>
+            <p className="text-xs text-gray-500">Paper trading only · simulated results · page opened {loadedAt} IST</p>
+          </div>
+        </header>
+        <nav className="flex flex-wrap gap-2">
+          {TABS.map(t => (
+            <button
+              key={t.id}
+              onClick={() => setTab(t.id)}
+              className={`rounded-full px-3 py-1 text-xs ${tab === t.id ? 'bg-blue-600 text-white' : 'bg-white text-gray-700 dark:bg-gray-900 dark:text-gray-200'} border border-gray-200 dark:border-gray-800`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </nav>
+        {token && tab === 'missed' && <MissedTab token={token} />}
+        {token && tab === 'quality' && <QualityTab token={token} />}
+        {token && tab === 'allocation' && <AllocationTab token={token} />}
+        {token && tab === 'optimizer' && <OptimizerTab token={token} isAdmin={isAdmin} />}
+      </main>
+    </div>
+  )
+}

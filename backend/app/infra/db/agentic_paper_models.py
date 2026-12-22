@@ -356,3 +356,14 @@ class AgentJobRunORM(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     status: Mapped[str] = mapped_column(String(10), nullable=False)  # OK | SKIPPED | FAILED
     detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class AgentSettingORM(Base):
+    """An engine setting switched on from the optimizer. Absent or applied=false means defaults."""
+
+    __tablename__ = "agent_settings"
+
+    key: Mapped[str] = mapped_column(String(60), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    applied: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=ist_now)

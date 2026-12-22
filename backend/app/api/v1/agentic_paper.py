@@ -20,6 +20,7 @@ from app.infra.db.agentic_paper_models import (
     RiskEventORM,
     ScannerRunORM,
 )
+from app.services import agentic_insights_service as insights
 from app.services import agentic_paper_scanner as scanner
 from app.services import agentic_paper_service as svc
 
@@ -599,4 +600,39 @@ async def agents_status(_: CurrentUser, db: DBSession) -> list[dict]:
                 "detail": last.detail if last else None,
             }
         )
+    return out
+
+
+class SettingBody(BaseModel):
+    key: str
+    applied: bool
+
+
+@router.get("/insights/missed", dependencies=[Depends(_enabled)])
+async def insights_missed(db: DBSession, days: int = Query(7, ge=1, le=30)) -> dict:
+    return await insights.missed_opportunities(db, days)
+
+
+@router.get("/insights/quality", dependencies=[Depends(_enabled)])
+async def insights_quality(db: DBSession, days: int = Query(30, ge=1, le=180)) -> dict:
+    return await insights.decision_quality(db, days)
+
+
+@router.get("/insights/allocation", dependencies=[Depends(_enabled)])
+async def insights_allocation(db: DBSession) -> dict:
+    return await insights.allocation(db)
+
+
+@router.get("/insights/optimizer", dependencies=[Depends(_enabled)])
+async def insights_optimizer(db: DBSession) -> dict:
+    return await insights.optimizer(db)
+
+
+@router.post("/insights/settings", dependencies=[Depends(_enabled), _admin])
+async def insights_set_setting(body: SettingBody, db: DBSession) -> dict:
+    try:
+        out = await insights.set_setting(db, body.key, body.applied)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await db.commit()
     return out

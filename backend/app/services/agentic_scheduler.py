@@ -18,6 +18,7 @@ from app.core.config import settings
 from app.domain.services.agentic_paper.calendar import is_market_hours, is_trading_day
 from app.domain.services.agentic_paper.exits import Bar
 from app.infra.db.session import AsyncSessionLocal
+from app.services import agentic_insights_service as insights
 from app.services import agentic_model_service as ms
 from app.services import agentic_notifications as notify
 from app.services import agentic_paper_scanner as scanner
@@ -79,7 +80,8 @@ async def job_exit_check() -> None:
         return
     async with AsyncSessionLocal() as db:
         p = await svc.get_or_create_portfolio(db)
-        exits = await svc.process_exits(db, p, await _open_bars(db, p))
+        cfg = await insights.effective_config(db)
+        exits = await svc.process_exits(db, p, await _open_bars(db, p), cfg=cfg)
         await db.commit()
         if exits:
             log.info("agentic_exit_check", exits=len(exits))
@@ -117,8 +119,9 @@ async def job_scan_cycle() -> None:
                 )
                 await db.commit()
                 return
-        scan = await scanner.run_scan(db, symbols)
-        entries = await scanner.place_scan_entries(db, p, scan)
+        cfg = await insights.effective_config(db)
+        scan = await scanner.run_scan(db, symbols, cfg=cfg)
+        entries = await scanner.place_scan_entries(db, p, scan, cfg=cfg)
         await db.commit()
         log.info("agentic_scan_cycle", universe_source=source, entries=len(entries))
 
@@ -140,6 +143,7 @@ async def job_btst_open() -> None:
         if not await _engine_active(db):
             return
         p = await svc.get_or_create_portfolio(db)
+        cfg = await insights.effective_config(db)
         rows = (
             (
                 await db.execute(
@@ -187,6 +191,7 @@ async def job_btst_open() -> None:
                     entry_low=ref * D("0.99"),
                     entry_high=ref * D("1.01"),
                 ),
+                cfg=cfg,
             )
         await db.commit()
 
@@ -199,7 +204,8 @@ async def job_post_market() -> None:
     async with AsyncSessionLocal() as db:
         p = await svc.get_or_create_portfolio(db)
         outcomes = await ms.evaluate_outcomes(db)
-        btst = await scanner.build_btst_candidates(db)
+        cfg = await insights.effective_config(db)
+        btst = await scanner.build_btst_candidates(db, cfg=cfg)
         await svc.log_activity(db, "scheduler", "BTST_CALLS_RECORDED", detail={"count": len(btst)})
         await svc.log_activity(db, "scheduler", "POST_MARKET", detail=outcomes)
         today = _today()

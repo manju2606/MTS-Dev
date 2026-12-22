@@ -7013,3 +7013,44 @@ export type AgentStatus = {
   status: 'OK' | 'SKIPPED' | 'FAILED' | 'NOT RUN YET'; detail: string | null
 }
 export const getAgentStatuses = (t: string) => agenticFetch<AgentStatus[]>(t, '/agents')
+
+// Insights: missed opportunities, decision quality, capital allocation and the optimizer.
+export type MissedItem = {
+  symbol: string; horizon: string; decision: 'BUY' | 'SELL'; ai_score: number; predicted_at: string
+  reference_price: number; reason: string
+  outcome: { return_pct: number; target_hit: boolean | null; stop_hit: boolean | null } | null
+}
+export type MissedOpportunities = {
+  days: number; min_score: number; count: number; evaluated: number; would_have_hit_target: number; items: MissedItem[]
+}
+export type QualityGroup = {
+  horizon: string; decision: string; band: string; n: number
+  direction_accuracy: number; target_rate: number; stop_rate: number
+}
+export type DecisionQuality = { days: number; min_sample: number; groups: QualityGroup[]; alerts: string[] }
+export type Allocation = {
+  cash: number; starting_capital: number; invested: number; max_exposure: number; exposure_used_pct: number
+  open_positions: number; max_open_positions: number
+  loss_budgets: { daily: { limit: number; used: number }; weekly: { limit: number; used: number } }
+  by_strategy: { strategy: string; open_positions: number; invested: number; share_of_invested_pct: number
+    closed_trades: number; win_rate: number | null; net_pnl: number }[]
+}
+export type OptimizerSetting = {
+  key: string; label: string; default: number; current: number; applied: boolean
+  suggestion: { suggested: number; reason: string; sample: number } | null
+}
+export type Optimizer = {
+  window_days: number; min_sample: number; stats: Record<string, unknown>
+  suggestions: { key: string; suggested: number; reason: string; sample: number }[]
+  settings: OptimizerSetting[]; note: string
+}
+export const getInsightsMissed = (t: string, days = 7) =>
+  agenticFetch<MissedOpportunities>(t, `/insights/missed?days=${days}`)
+export const getInsightsQuality = (t: string, days = 30) =>
+  agenticFetch<DecisionQuality>(t, `/insights/quality?days=${days}`)
+export const getInsightsAllocation = (t: string) => agenticFetch<Allocation>(t, '/insights/allocation')
+export const getInsightsOptimizer = (t: string) => agenticFetch<Optimizer>(t, '/insights/optimizer')
+export const setInsightsSetting = (t: string, key: string, applied: boolean) =>
+  agenticFetch<{ key: string; applied: boolean }>(t, '/insights/settings', {
+    method: 'POST', body: JSON.stringify({ key, applied }),
+  })

@@ -20,8 +20,11 @@ from app.infra.db.agentic_paper_models import (
     RiskEventORM,
     ScannerRunORM,
 )
+from app.services import agentic_insights_service as insights
+from app.services import agentic_mtf_service as mtf
 from app.services import agentic_paper_scanner as scanner
 from app.services import agentic_paper_service as svc
+from app.services import agentic_regime_service as regime_svc
 
 router = APIRouter(prefix="/agentic-paper", tags=["agentic-paper"])
 _admin = Depends(require_role(UserRole.ADMIN))
@@ -339,6 +342,13 @@ async def latest_scan(_: CurrentUser, db: DBSession) -> dict | None:
 class HorizonBody(BaseModel):
     horizon: Literal["daily", "weekly", "monthly"]
     symbols: list[str] = []
+    algorithm: Literal[
+        "xgboost", "lightgbm", "random_forest", "extra_trees", "logistic_regression"
+    ] = "xgboost"
+
+
+class PromoteBody(BaseModel):
+    note: str = Field(min_length=3, max_length=500)
 
 
 class CsvHistoryBody(BaseModel):
@@ -385,7 +395,7 @@ async def train(body: HorizonBody, db: DBSession) -> dict:
     if not symbols:
         raise HTTPException(status_code=422, detail="provide the symbols to train on")
     try:
-        result = await ms.train_horizon(db, body.horizon, symbols)
+        result = await ms.train_horizon(db, body.horizon, symbols, algorithm=body.algorithm)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     await db.commit()
@@ -599,4 +609,113 @@ async def agents_status(_: CurrentUser, db: DBSession) -> list[dict]:
                 "detail": last.detail if last else None,
             }
         )
+    return out
+
+
+class SettingBody(BaseModel):
+    key: str
+    applied: bool
+
+
+@router.get("/insights/missed", dependencies=[Depends(_enabled)])
+async def insights_missed(db: DBSession, days: int = Query(7, ge=1, le=30)) -> dict:
+    return await insights.missed_opportunities(db, days)
+
+
+@router.get("/insights/quality", dependencies=[Depends(_enabled)])
+async def insights_quality(db: DBSession, days: int = Query(30, ge=1, le=180)) -> dict:
+    return await insights.decision_quality(db, days)
+
+
+@router.get("/insights/allocation", dependencies=[Depends(_enabled)])
+async def insights_allocation(db: DBSession) -> dict:
+    return await insights.allocation(db)
+
+
+@router.get("/insights/optimizer", dependencies=[Depends(_enabled)])
+async def insights_optimizer(db: DBSession) -> dict:
+    return await insights.optimizer(db)
+
+
+@router.post("/insights/settings", dependencies=[Depends(_enabled), _admin])
+async def insights_set_setting(body: SettingBody, db: DBSession) -> dict:
+    try:
+        out = await insights.set_setting(db, body.key, body.applied)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await db.commit()
+    return out
+
+
+@router.get("/regime/current", dependencies=[Depends(_enabled)])
+async def regime_current(db: DBSession) -> dict:
+    row = await regime_svc.current(db)
+    return row or {
+        "detail": "No regime classified yet. It is computed before the open each trading day."
+    }
+
+
+@router.get("/regime/history", dependencies=[Depends(_enabled)])
+async def regime_history(db: DBSession, days: int = Query(60, ge=1, le=366)) -> list[dict]:
+    return await regime_svc.recent(db, days)
+
+
+@router.post("/regime/refresh", dependencies=[Depends(_enabled), _admin])
+async def regime_refresh(db: DBSession) -> dict:
+    out = await regime_svc.refresh(db)
+    await db.commit()
+    return out
+
+
+@router.get("/mtf/{symbol}")
+async def multi_timeframe(symbol: str) -> dict:
+    """Alignment across weekly, daily, hourly, 15-minute and 5-minute bars for one stock."""
+    if not symbol.replace("-", "").replace("&", "").isalnum():
+        raise HTTPException(status_code=422, detail="invalid symbol")
+    return await mtf.analyse_symbol(symbol)
+
+
+@router.get("/early/{symbol}")
+async def early_opportunity(symbol: str) -> dict:
+    """Early setup radar for one stock. A watch item only: it never authorizes a trade."""
+    if not symbol.replace("-", "").replace("&", "").isalnum():
+        raise HTTPException(status_code=422, detail="invalid symbol")
+    return await mtf.analyse_early(symbol)
+
+
+@router.get("/models/leaderboard", dependencies=[Depends(_enabled)])
+async def model_leaderboard(
+    _: CurrentUser, db: DBSession, horizon: Literal["daily", "weekly", "monthly"] = "daily"
+) -> list[dict]:
+    from app.services import agentic_model_service as ms
+
+    return await ms.leaderboard(db, horizon)
+
+
+@router.post("/models/{version_id}/promote", dependencies=[Depends(_enabled), _admin])
+async def model_promote(
+    version_id: uuid.UUID, body: PromoteBody, user: CurrentUser, db: DBSession
+) -> dict:
+    """Admin approval: make a challenger the champion. Gates must pass; nothing promotes itself."""
+    from app.services import agentic_model_service as ms
+
+    try:
+        out = await ms.promote(db, version_id, approver=user.email, note=body.note)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await db.commit()
+    return out
+
+
+@router.get("/models/drift", dependencies=[Depends(_enabled)])
+async def model_drift(
+    _: CurrentUser, db: DBSession, horizon: Literal["daily", "weekly", "monthly"] = "daily"
+) -> dict:
+    from app.services import agentic_model_service as ms
+
+    try:
+        out = await ms.drift(db, horizon)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await db.commit()
     return out

@@ -7013,3 +7013,99 @@ export type AgentStatus = {
   status: 'OK' | 'SKIPPED' | 'FAILED' | 'NOT RUN YET'; detail: string | null
 }
 export const getAgentStatuses = (t: string) => agenticFetch<AgentStatus[]>(t, '/agents')
+
+// Insights: missed opportunities, decision quality, capital allocation and the optimizer.
+export type MissedItem = {
+  symbol: string; horizon: string; decision: 'BUY' | 'SELL'; ai_score: number; predicted_at: string
+  reference_price: number; reason: string
+  outcome: { return_pct: number; target_hit: boolean | null; stop_hit: boolean | null } | null
+}
+export type MissedOpportunities = {
+  days: number; min_score: number; count: number; evaluated: number; would_have_hit_target: number; items: MissedItem[]
+}
+export type QualityGroup = {
+  horizon: string; decision: string; band: string; n: number
+  direction_accuracy: number; target_rate: number; stop_rate: number
+}
+export type DecisionQuality = { days: number; min_sample: number; groups: QualityGroup[]; alerts: string[] }
+export type Allocation = {
+  cash: number; starting_capital: number; invested: number; max_exposure: number; exposure_used_pct: number
+  open_positions: number; max_open_positions: number
+  loss_budgets: { daily: { limit: number; used: number }; weekly: { limit: number; used: number } }
+  by_strategy: { strategy: string; open_positions: number; invested: number; share_of_invested_pct: number
+    closed_trades: number; win_rate: number | null; net_pnl: number }[]
+}
+export type OptimizerSetting = {
+  key: string; label: string; default: number; current: number; applied: boolean
+  suggestion: { suggested: number; reason: string; sample: number } | null
+}
+export type Optimizer = {
+  window_days: number; min_sample: number; stats: Record<string, unknown>
+  suggestions: { key: string; suggested: number; reason: string; sample: number }[]
+  settings: OptimizerSetting[]; note: string
+}
+export const getInsightsMissed = (t: string, days = 7) =>
+  agenticFetch<MissedOpportunities>(t, `/insights/missed?days=${days}`)
+export const getInsightsQuality = (t: string, days = 30) =>
+  agenticFetch<DecisionQuality>(t, `/insights/quality?days=${days}`)
+export const getInsightsAllocation = (t: string) => agenticFetch<Allocation>(t, '/insights/allocation')
+export const getInsightsOptimizer = (t: string) => agenticFetch<Optimizer>(t, '/insights/optimizer')
+export const setInsightsSetting = (t: string, key: string, applied: boolean) =>
+  agenticFetch<{ key: string; applied: boolean }>(t, '/insights/settings', {
+    method: 'POST', body: JSON.stringify({ key, applied }),
+  })
+
+// Market regime: rule-based classification from daily index bars (observed data, not a forecast).
+export type Regime = {
+  as_of: string; trend: string; volatility: string; confidence: 'high' | 'medium' | 'low'
+  strategy_hints: string[]; volatility_note: string; evidence: Record<string, unknown>
+  computed_at: string; source: string
+}
+export const getRegimeCurrent = (t: string) => agenticFetch<Regime | { detail: string }>(t, '/regime/current')
+export const getRegimeHistory = (t: string, days = 60) => agenticFetch<Regime[]>(t, `/regime/history?days=${days}`)
+
+// Multi-timeframe alignment for one NSE stock (closed candles only; observed data, not a forecast).
+export type MtfFrame = {
+  status: 'ok' | 'incomplete' | 'missing'; bars?: number; score?: number | null; trend?: string
+  rsi14?: number | null; adx14?: number | null; macd_hist?: number | null; atr14_pct?: number | null
+  momentum_10_pct?: number | null; support_20?: number; resistance_20?: number; breakout?: string
+  relative_volume?: number | null
+}
+export type MtfAnalysis = {
+  symbol: string; alignment_score: number | null; label: 'bullish' | 'bearish' | 'mixed' | 'insufficient_data'
+  weights: Record<string, number>; weight_used: number; excluded_timeframes: string[]; incomplete: boolean
+  timeframes: Record<string, MtfFrame>; source: string; as_of: string
+}
+export const getMultiTimeframe = (t: string, symbol: string) =>
+  agenticFetch<MtfAnalysis>(t, `/mtf/${encodeURIComponent(symbol)}`)
+
+// Early opportunity radar: a watch item from daily bars. It never authorizes a trade.
+export type EarlyOpportunity = {
+  symbol: string; status: 'ok' | 'insufficient_data'; direction?: 'bullish' | 'bearish' | 'none'; score: number | null
+  signals?: Record<string, boolean>
+  evidence?: { atr_vs_60d_median: number | null; volume_ratio_3d_vs_20d: number | null; return_5d_pct: number
+    return_10d_pct: number; return_20d_pct: number; relative_strength: Record<string, number> | null }
+  entry_confirmation?: string; invalidation?: string; authorizes_trade: false; note: string; source: string; as_of: string
+}
+export const getEarlyOpportunity = (t: string, symbol: string) =>
+  agenticFetch<EarlyOpportunity>(t, `/early/${encodeURIComponent(symbol)}`)
+
+// Model lab: challengers, champion, promotion (admin approval) and drift checks.
+export type ModelRow = {
+  version_id: string; version: string; algorithm: string; status: 'champion' | 'challenger' | 'retired'
+  trained_at: string; promoted_by: string | null; promoted_at: string | null; train_rows: number
+  metrics: { test_rows?: number; directional_accuracy?: number; brier_up?: number; log_loss?: number
+    f1_up?: number; calibration_ece_up?: number; signal?: { expectancy_pct?: number | null; profit_factor?: number | null; max_drawdown_pct?: number | null; signals?: number }
+    vs_champion?: { brier_up_delta: number | null; directional_accuracy_delta: number | null; log_loss_delta: number | null; promotion_gates: Record<string, boolean> } }
+  top_features: { feature: string; importance: number }[]
+}
+export type DriftCheck = { kind: string; metric: string; value: number; status: 'OK' | 'WATCH' | 'ALERT'; watch: number; alert: number }
+export type DriftReport = { horizon: string; version: string; checks: DriftCheck[]; overall: 'OK' | 'WATCH' | 'ALERT'; note: string }
+export const getModelLeaderboard = (t: string, horizon: string) =>
+  agenticFetch<ModelRow[]>(t, `/models/leaderboard?horizon=${horizon}`)
+export const getModelDrift = (t: string, horizon: string) =>
+  agenticFetch<DriftReport>(t, `/models/drift?horizon=${horizon}`)
+export const promoteModel = (t: string, versionId: string, note: string) =>
+  agenticFetch<{ version: string; horizon: string; replaced: string | null }>(t, `/models/${versionId}/promote`, {
+    method: 'POST', body: JSON.stringify({ note }),
+  })

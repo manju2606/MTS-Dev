@@ -88,6 +88,11 @@ function sortKeyOf(s: string): number | string {
 function Table({ head, rows, empty = 'No records yet.', tradedCol, tradedSymbols, sideCol }: { head: string[]; rows: ReactNode[][]; empty?: string; tradedCol?: number; tradedSymbols?: Set<string>; sideCol?: number }) {
   const [sort, setSort] = useState<{ col: number; dir: 'asc' | 'desc' } | null>(null)
   if (rows.length === 0) return <p className="rounded-xl border border-dashed border-zinc-300 p-6 text-center text-sm text-zinc-500 dark:border-zinc-700">{empty}</p>
+  const sideRank = (r: ReactNode[]) => {
+    if (sideCol === undefined) return 0
+    const side = nodeText(r[sideCol])
+    return side === 'BUY' ? 0 : side === 'SELL' ? 1 : 2
+  }
   const ordered = sort
     ? [...rows].sort((a, b) => {
         const va = sortKeyOf(nodeText(a[sort.col]))
@@ -95,7 +100,7 @@ function Table({ head, rows, empty = 'No records yet.', tradedCol, tradedSymbols
         const c = typeof va === 'number' && typeof vb === 'number' ? va - vb : String(va).localeCompare(String(vb))
         return sort.dir === 'asc' ? c : -c
       })
-    : rows
+    : [...rows].sort((a, b) => sideRank(a) - sideRank(b))
   // Traded stocks always sit at the top; the chosen sort still orders rows within each group.
   const sideTint = (r: ReactNode[]) => {
     if (sideCol === undefined) return ''

@@ -56,6 +56,11 @@ function sortKeyOf(s: string): number | string {
 function Table({ head, rows, empty = 'No records yet.', tradedCol, tradedSymbols, sideCol }: { head: string[]; rows: ReactNode[][]; empty?: string; tradedCol?: number; tradedSymbols?: Set<string>; sideCol?: number }) {
   const [sort, setSort] = useState<{ col: number; dir: 'asc' | 'desc' } | null>(null)
   if (rows.length === 0) return <p className="rounded-xl border border-dashed border-zinc-300 p-6 text-center text-sm text-zinc-500 dark:border-zinc-700">{empty}</p>
+  const sideRank = (r: ReactNode[]) => {
+    if (sideCol === undefined) return 0
+    const side = nodeText(r[sideCol])
+    return side === 'BUY' ? 0 : side === 'SELL' ? 1 : 2
+  }
   const ordered = sort
     ? [...rows].sort((a, b) => {
         const va = sortKeyOf(nodeText(a[sort.col]))
@@ -63,7 +68,7 @@ function Table({ head, rows, empty = 'No records yet.', tradedCol, tradedSymbols
         const c = typeof va === 'number' && typeof vb === 'number' ? va - vb : String(va).localeCompare(String(vb))
         return sort.dir === 'asc' ? c : -c
       })
-    : rows
+    : [...rows].sort((a, b) => sideRank(a) - sideRank(b))
   // Traded stocks always sit at the top; the chosen sort still orders rows within each group.
   const sideTint = (r: ReactNode[]) => {
     if (sideCol === undefined) return ''
@@ -276,7 +281,14 @@ export default function CandidatesView() {
   const [selected, setSelected] = useState<string | null>(null)
   const [ltp, setLtp] = useState<Record<string, { ltp: number; pct_change: number | null; as_of: string | null }>>({})
   const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'monthly', dir: 'desc' })
-  const forecastRows = useMemo(() => sortForecasts(summary?.predictions ?? [], ltp, sort), [summary, ltp, sort])
+  const [sortTouched, setSortTouched] = useState(false)
+  const forecastRows = useMemo(() => {
+    const rows = sortForecasts(summary?.predictions ?? [], ltp, sort)
+    if (sortTouched) return rows
+    // Default view: BUY first, then SELL, then WAIT. A header click switches to that column.
+    const rank = (p: ResearchPrediction) => (p.ai_side === 'BUY' ? 0 : p.ai_side === 'SELL' ? 1 : 2)
+    return [...rows].sort((a, b) => rank(a) - rank(b))
+  }, [summary, ltp, sort, sortTouched])
 
   const load = useCallback(async (t: string) => {
     setErr(null)
@@ -357,6 +369,7 @@ export default function CandidatesView() {
   const preds = new Map((summary?.predictions ?? []).map(p => [p.symbol, p]))
 
   function toggleSort(key: SortKey) {
+    setSortTouched(true)
     setSort(prev => (prev.key === key ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'symbol' ? 'asc' : 'desc' }))
   }
 

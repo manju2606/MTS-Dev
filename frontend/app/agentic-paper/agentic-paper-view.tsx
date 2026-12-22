@@ -1,0 +1,313 @@
+'use client'
+
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useRouter } from 'next/navigation'
+import { NavBar } from '@/components/nav-bar'
+import {
+  AGENTIC_BANNER,
+  agenticControl,
+  agenticEvaluate,
+  agenticScan,
+  getAgenticActivity,
+  getAgenticAccuracy,
+  getAgenticEmails,
+  getAgenticLedger,
+  getAgenticOrders,
+  getAgenticOverview,
+  getMe,
+  getAgenticPositions,
+  getAgenticPredictions,
+  getAgenticRisk,
+  getAgenticScan,
+  getAgenticTrades,
+  type AgenticActivity,
+  type AgenticEmail,
+  type AgenticLedger,
+  type AgenticOrder,
+  type AgenticOverview,
+  type AgenticPosition,
+  type AgenticPrediction,
+  type AgenticRiskEvent,
+  type AgenticScan,
+  type AgenticTrade,
+} from '@/lib/api'
+
+type Tab = 'overview' | 'scanner' | 'predictions' | 'positions' | 'trades' | 'orders' | 'ledger' | 'activity' | 'risk' | 'emails'
+const TABS: { key: Tab; label: string }[] = [
+  { key: 'overview', label: 'Overview' }, { key: 'scanner', label: 'AI Scanner' },
+  { key: 'predictions', label: 'Predictions' }, { key: 'positions', label: 'Open Positions' },
+  { key: 'trades', label: 'Completed Trades' }, { key: 'orders', label: 'Orders' },
+  { key: 'ledger', label: 'Portfolio Ledger' }, { key: 'activity', label: 'Agent Activity' },
+  { key: 'risk', label: 'Risk Events' }, { key: 'emails', label: 'Email History' },
+]
+
+const money = (v: number | null | undefined) =>
+  v === null || v === undefined ? 'â€”' : `â‚¹${v.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
+const signed = (v: number | null | undefined) =>
+  v === null || v === undefined ? 'text-zinc-500' : v > 0 ? 'text-emerald-600 dark:text-emerald-400' : v < 0 ? 'text-red-500' : 'text-zinc-500'
+
+function Stat({ label, value, tone }: { label: string; value: string; tone?: string }) {
+  return (
+    <div className="rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900">
+      <p className="text-[10px] font-semibold uppercase tracking-wide text-zinc-400">{label}</p>
+      <p className={`mt-1 font-mono text-base font-semibold ${tone ?? 'text-zinc-900 dark:text-zinc-50'}`}>{value}</p>
+    </div>
+  )
+}
+
+function Table({ head, rows, empty = 'No records yet.' }: { head: string[]; rows: ReactNode[][]; empty?: string }) {
+  if (rows.length === 0) return <p className="rounded-xl border border-dashed border-zinc-300 p-6 text-center text-sm text-zinc-500 dark:border-zinc-700">{empty}</p>
+  return (
+    <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+      <table className="w-full text-xs">
+        <thead>
+          <tr className="border-b border-zinc-100 text-left text-[10px] uppercase tracking-wide text-zinc-400 dark:border-zinc-800">
+            {head.map(h => <th key={h} className="px-3 py-2">{h}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i} className="border-b border-zinc-50 dark:border-zinc-800/50">
+              {r.map((c, j) => <td key={j} className="px-3 py-2 align-top">{c}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function EquitySpark({ trades }: { trades: AgenticTrade[] }) {
+  const ordered = [...trades].reverse()
+  const pts: number[] = []
+  let cum = 0
+  for (const t of ordered) { cum += t.net_pnl ?? 0; pts.push(cum) }
+  if (pts.length < 2) return <p className="text-xs text-zinc-500">The cumulative P&amp;L chart appears after two closed trades.</p>
+  const min = Math.min(0, ...pts), max = Math.max(0, ...pts), span = max - min || 1
+  const w = 600, h = 120
+  const path = pts.map((v, i) => `${(i / (pts.length - 1)) * w},${h - ((v - min) / span) * h}`).join(' ')
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} className="h-32 w-full rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+      <polyline points={path} fill="none" stroke="#6366f1" strokeWidth="2" />
+    </svg>
+  )
+}
+
+export default function AgenticPaperView() {
+  const router = useRouter()
+  const [token, setToken] = useState('')
+  const [isAdmin, setIsAdmin] = useState(false)
+  const [authChecked, setAuthChecked] = useState(false)
+  const [tab, setTab] = useState<Tab>('overview')
+  const [disabled, setDisabled] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [overview, setOverview] = useState<AgenticOverview | null>(null)
+  const [positions, setPositions] = useState<AgenticPosition[]>([])
+  const [trades, setTrades] = useState<AgenticTrade[]>([])
+  const [orders, setOrders] = useState<AgenticOrder[]>([])
+  const [ledger, setLedger] = useState<AgenticLedger | null>(null)
+  const [predictions, setPredictions] = useState<AgenticPrediction[]>([])
+  const [scan, setScan] = useState<AgenticScan>(null)
+  const [activity, setActivity] = useState<AgenticActivity[]>([])
+  const [risk, setRisk] = useState<AgenticRiskEvent[]>([])
+  const [emails, setEmails] = useState<AgenticEmail[]>([])
+  const [accuracy, setAccuracy] = useState<{ evaluated: number; directional_accuracy: number | null } | null>(null)
+
+  const loadAll = useCallback(async (t: string) => {
+    setErr(null)
+    try {
+      const [ov, pos, tr, ord, led, pred, sc, act, rk, em, acc] = await Promise.all([
+        getAgenticOverview(t), getAgenticPositions(t), getAgenticTrades(t), getAgenticOrders(t),
+        getAgenticLedger(t), getAgenticPredictions(t), getAgenticScan(t), getAgenticActivity(t),
+        getAgenticRisk(t), getAgenticEmails(t), getAgenticAccuracy(t),
+      ])
+      setOverview(ov); setPositions(pos); setTrades(tr); setOrders(ord); setLedger(led)
+      setPredictions(pred); setScan(sc); setActivity(act); setRisk(rk); setEmails(em); setAccuracy(acc)
+    } catch (e) {
+      if (e instanceof Error && e.message.includes('disabled')) setDisabled(true)
+      else setErr(e instanceof Error ? e.message : 'Failed to load agentic paper trading')
+    }
+  }, [])
+
+  useEffect(() => {
+    const t = localStorage.getItem('mts_token')
+    if (!t) { router.replace('/login'); return }
+    setToken(t)
+    setAuthChecked(true)
+    loadAll(t)
+    getMe(t).then(u => setIsAdmin(u.role === 'admin')).catch(() => setIsAdmin(false))
+  }, [router, loadAll])
+
+  async function act(fn: () => Promise<unknown>) {
+    setBusy(true); setErr(null)
+    try { await fn(); await loadAll(token) } catch (e) { setErr(e instanceof Error ? e.message : 'Action failed') } finally { setBusy(false) }
+  }
+
+  if (!authChecked) return null
+
+  const pillCls = 'rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50'
+
+  return (
+    <div className="min-h-full bg-zinc-50 dark:bg-zinc-950">
+      <NavBar active="Agentic Paper Trading" />
+      <main className="mx-auto max-w-7xl space-y-5 px-4 py-8">
+        <div className="flex flex-wrap items-end gap-3">
+          <div>
+            <h1 className="text-lg font-semibold text-zinc-900 dark:text-zinc-50">Agentic Paper Trading</h1>
+            <p className="text-xs text-zinc-400">Autonomous simulated trading on â‚¹1,00,000 virtual capital Â· NSE</p>
+          </div>
+          <button onClick={() => loadAll(token)} className={`${pillCls} ml-auto border border-zinc-200 bg-white text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200`}>Refresh</button>
+        </div>
+
+        <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-center text-sm font-bold tracking-wide text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+          {AGENTIC_BANNER}
+        </div>
+
+        {disabled && (
+          <p className="rounded-lg border border-zinc-200 bg-white p-4 text-sm text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
+            Agentic paper trading is switched off on this server. An administrator enables it with the
+            AGENTIC_PAPER_ENABLED setting. Nothing trades until then.
+          </p>
+        )}
+        {err && <p className="text-sm text-red-500">{err}</p>}
+
+        {!disabled && overview && (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={`rounded px-2 py-1 text-xs font-semibold ${overview.emergency_stop ? 'bg-red-600 text-white' : overview.paused ? 'bg-amber-500 text-white' : 'bg-emerald-600 text-white'}`}>
+                {overview.emergency_stop ? 'EMERGENCY STOP' : overview.paused ? 'PAUSED' : 'RUNNING'}
+              </span>
+              {isAdmin && (
+                <>
+                  <button disabled={busy || overview.paused} onClick={() => act(() => agenticControl(token, 'pause'))}
+                    className={`${pillCls} bg-zinc-700 text-white`}>Pause</button>
+                  <button disabled={busy || !overview.paused || overview.emergency_stop} onClick={() => act(() => agenticControl(token, 'resume'))}
+                    className={`${pillCls} bg-emerald-600 text-white`}>Resume</button>
+                  <button disabled={busy || overview.emergency_stop} onClick={() => act(() => agenticControl(token, 'stop_all'))}
+                    className={`${pillCls} bg-red-600 text-white`}>Stop all</button>
+                  <button disabled={busy} onClick={() => act(() => agenticScan(token))} className={`${pillCls} bg-indigo-600 text-white`}>Run scan now</button>
+                  <button disabled={busy} onClick={() => act(() => agenticEvaluate(token))} className={`${pillCls} border border-zinc-200 bg-white text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200`}>Score outcomes</button>
+                </>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {TABS.map(t => (
+                <button key={t.key} onClick={() => setTab(t.key)}
+                  className={`${pillCls} ${tab === t.key ? 'bg-indigo-600 text-white' : 'border border-zinc-200 bg-white text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200'}`}>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            {tab === 'overview' && (
+              <section className="space-y-4">
+                <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                  <Stat label="Starting capital" value={money(overview.starting_capital)} />
+                  <Stat label="Available cash" value={money(overview.available_cash)} />
+                  <Stat label="Invested" value={money(overview.invested)} />
+                  <Stat label="Portfolio value" value={money(overview.equity)} />
+                  <Stat label="Realized P&L" value={money(overview.realized_pnl)} tone={signed(overview.realized_pnl)} />
+                  <Stat label="Today" value={money(overview.daily_pnl)} tone={signed(overview.daily_pnl)} />
+                  <Stat label="This week" value={money(overview.weekly_pnl)} tone={signed(overview.weekly_pnl)} />
+                  <Stat label="Open / closed" value={`${overview.open_positions} / ${overview.closed_trades}`} />
+                  <Stat label="Win rate" value={overview.win_rate === null ? 'â€”' : `${overview.win_rate}%`} />
+                  <Stat label="Directional accuracy" value={accuracy?.directional_accuracy == null ? 'â€”' : `${(accuracy.directional_accuracy * 100).toFixed(1)}%`} />
+                  <Stat label="Predictions scored" value={String(accuracy?.evaluated ?? 0)} />
+                  <Stat label="Ledger" value={ledger?.reconciles ? 'Reconciled' : 'MISMATCH'} tone={ledger?.reconciles ? 'text-emerald-600' : 'text-red-500'} />
+                </div>
+                <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">Cumulative realized P&amp;L</h2>
+                <EquitySpark trades={trades} />
+              </section>
+            )}
+
+            {tab === 'scanner' && (
+              <section className="space-y-3">
+                {!scan ? <p className="text-sm text-zinc-500">No scan has run yet. Run one from the controls above.</p> : (
+                  <>
+                    <p className="text-xs text-zinc-500">Run {scan.status} Â· universe {scan.universe_size} Â· {new Date(scan.started_at).toLocaleString('en-IN')}</p>
+                    {scan.error && <p className="text-xs text-red-500">{scan.error}</p>}
+                    {scan.summary && (
+                      <>
+                        <p className="text-xs text-zinc-500">{scan.summary.data_note}</p>
+                        <div className="grid gap-3 md:grid-cols-2">
+                          <Table head={['Top bullish', 'AI score']} rows={(scan.summary.top_bullish ?? []).map(r => [r.symbol, r.score])} />
+                          <Table head={['Top bearish', 'AI score']} rows={(scan.summary.top_bearish ?? []).map(r => [r.symbol, r.score])} />
+                        </div>
+                        <Table head={['Horizon screen', 'Symbols']}
+                          rows={Object.entries(scan.summary.horizon_screens ?? {}).map(([k, v]) => [k, v.join(', ') || 'â€”'])} />
+                      </>
+                    )}
+                  </>
+                )}
+              </section>
+            )}
+
+            {tab === 'predictions' && (
+              <Table head={['Time', 'Symbol', 'Horizon', 'Decision', 'AI score', 'P(up)', 'P(down)', 'Exp. return', 'Model', 'Why']}
+                rows={predictions.map(p => [
+                  new Date(p.predicted_at).toLocaleString('en-IN'), p.symbol, p.horizon, p.decision, p.ai_score,
+                  p.prob_up ?? 'â€”', p.prob_down ?? 'â€”',
+                  p.expected_return_pct === null ? 'â€”' : `${p.expected_return_pct.toFixed(2)}%`,
+                  p.model_version ?? 'none', <span key="w" className="text-zinc-500">{p.explanation}</span>,
+                ])} empty="No predictions yet. Predictions are stored permanently and never overwritten." />
+            )}
+
+            {tab === 'positions' && (
+              <Table head={['Symbol', 'Side', 'Strategy', 'Qty', 'Avg entry', 'Stop', 'Target 1', 'Target 2', 'T1 hit', 'Invested', 'Opened']}
+                rows={positions.map(p => [p.symbol, p.side, p.strategy, p.quantity, money(p.avg_entry), money(p.stop_loss),
+                  money(p.target1), money(p.target2), p.target1_hit ? 'Yes' : 'No', money(p.invested),
+                  new Date(p.opened_at).toLocaleString('en-IN')])}
+                empty="No open paper positions." />
+            )}
+
+            {tab === 'trades' && (
+              <Table head={['Closed', 'Symbol', 'Strategy', 'Qty', 'Entry', 'Exit', 'Reason', 'Gross', 'Fees', 'Net']}
+                rows={trades.map(t => [new Date(t.closed_at).toLocaleString('en-IN'), t.symbol, t.strategy, t.quantity,
+                  money(t.entry_price), money(t.exit_price), t.exit_reason, money(t.gross_pnl), money(t.fees),
+                  <span key="n" className={signed(t.net_pnl)}>{money(t.net_pnl)}</span>])}
+                empty="No completed trades yet." />
+            )}
+
+            {tab === 'orders' && (
+              <Table head={['Time', 'Symbol', 'Side', 'Type', 'Status', 'Req. qty', 'Filled', 'Price', 'Fees', 'Reason']}
+                rows={orders.map(o => [new Date(o.created_at).toLocaleString('en-IN'), o.symbol, o.side, o.order_type,
+                  o.status, o.requested_quantity, o.filled_quantity, money(o.executed_price ?? o.requested_price),
+                  money(o.fees), o.reason ?? 'â€”'])} />
+            )}
+
+            {tab === 'ledger' && ledger && (
+              <section className="space-y-3">
+                <p className={`text-sm font-semibold ${ledger.reconciles ? 'text-emerald-600' : 'text-red-500'}`}>
+                  {ledger.reconciles ? 'Ledger reconciles with cash and positions.' : `Mismatch: ${ledger.issues.join('; ')}`}
+                </p>
+                <Table head={['Time', 'Kind', 'Symbol', 'Qty', 'Cash effect', 'Reference']}
+                  rows={ledger.entries.map(e => [new Date(e.created_at).toLocaleString('en-IN'), e.kind, e.symbol ?? 'â€”',
+                    e.quantity, money(e.cash_delta), e.ref])} />
+              </section>
+            )}
+
+            {tab === 'activity' && (
+              <Table head={['Time', 'Agent', 'Action', 'Symbol', 'Detail']}
+                rows={activity.map(a => [new Date(a.created_at).toLocaleString('en-IN'), a.agent, a.action, a.symbol ?? 'â€”',
+                  <span key="d" className="font-mono text-[10px] text-zinc-500">{a.detail ? JSON.stringify(a.detail) : 'â€”'}</span>])} />
+            )}
+
+            {tab === 'risk' && (
+              <Table head={['Time', 'Code', 'Symbol', 'Message']}
+                rows={risk.map(r => [new Date(r.created_at).toLocaleString('en-IN'), r.code, r.symbol ?? 'â€”', r.message])}
+                empty="No risk events. The Risk Agent has not vetoed anything." />
+            )}
+
+            {tab === 'emails' && (
+              <Table head={['Time', 'Category', 'Subject', 'Status', 'Attempts', 'Error']}
+                rows={emails.map(e => [new Date(e.created_at).toLocaleString('en-IN'), e.category, e.subject, e.status,
+                  e.attempts, e.last_error ?? 'â€”'])} empty="No emails queued yet." />
+            )}
+          </>
+        )}
+      </main>
+    </div>
+  )
+}

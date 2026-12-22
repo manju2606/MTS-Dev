@@ -6852,3 +6852,88 @@ export async function getNseMcpStock(token: string, symbol: string): Promise<Nse
   if (!res.ok) { const b = await res.json().catch(() => ({})); throw new Error((b as { detail?: string }).detail ?? 'Failed to load stock') }
   return res.json()
 }
+
+// ── Agentic paper trading (simulated only) ───────────────────────────────────
+
+export const AGENTIC_BANNER = 'PAPER TRADE – SIMULATED – NO REAL MONEY'
+
+async function agenticFetch<T>(token: string, path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${BASE}/api/v1/agentic-paper${path}`, {
+    ...init,
+    headers: { ...authHeaders(token), ...(init?.body ? { 'Content-Type': 'application/json' } : {}) },
+  })
+  if (res.status === 404) throw new ApiError('Agentic paper trading is disabled on this server', 404)
+  if (!res.ok) {
+    const b = await res.json().catch(() => ({}))
+    throw new ApiError((b as { detail?: string }).detail ?? `Request failed (${res.status})`, res.status)
+  }
+  return res.json()
+}
+
+export type AgenticOverview = {
+  starting_capital: number | null; available_cash: number | null; invested: number; equity: number
+  peak_equity: number; realized_pnl: number; daily_pnl: number; weekly_pnl: number
+  open_positions: number; closed_trades: number; win_rate: number | null
+  paused: boolean; emergency_stop: boolean; mode: string
+}
+export type AgenticPosition = {
+  symbol: string; sector: string; side: string; strategy: string; quantity: number
+  avg_entry: number | null; stop_loss: number | null; target1: number | null; target2: number | null
+  target1_hit: boolean; invested: number | null; opened_at: string
+}
+export type AgenticTrade = {
+  symbol: string; strategy: string; quantity: number; entry_price: number | null; exit_price: number | null
+  exit_reason: string; gross_pnl: number | null; fees: number | null; net_pnl: number | null; closed_at: string
+}
+export type AgenticOrder = {
+  id: string; symbol: string; side: string; product: string; order_type: string; strategy: string
+  status: string; requested_quantity: number; filled_quantity: number; requested_price: number | null
+  executed_price: number | null; fees: number | null; reason: string | null; created_at: string
+}
+export type AgenticLedger = {
+  reconciles: boolean; issues: string[]
+  entries: { kind: string; symbol: string | null; quantity: number; cash_delta: number | null; ref: string; created_at: string }[]
+}
+export type AgenticPrediction = {
+  id: string; symbol: string; horizon: string; predicted_at: string; reference_price: number | null
+  predicted_price: number | null; expected_return_pct: number | null; prob_up: number | null
+  prob_down: number | null; ai_score: number; decision: string; model_version: string | null; explanation: string
+}
+export type AgenticScan = {
+  run_id: string; status: string; universe_size: number; started_at: string
+  summary: {
+    scored?: number; buy_candidates?: number; sell_candidates?: number
+    top_bullish?: { symbol: string; score: number }[]; top_bearish?: { symbol: string; score: number }[]
+    horizon_screens?: Record<string, string[]>; data_note?: string
+  } | null
+  error: string | null
+} | null
+export type AgenticEmail = {
+  category: string; subject: string; status: string; attempts: number; last_error: string | null
+  created_at: string; sent_at: string | null
+}
+export type AgenticRiskEvent = { code: string; symbol: string | null; message: string; created_at: string }
+export type AgenticActivity = { agent: string; action: string; symbol: string | null; detail: unknown; created_at: string }
+
+export const getAgenticOverview = (t: string) => agenticFetch<AgenticOverview>(t, '/overview')
+export const getAgenticPositions = (t: string) => agenticFetch<AgenticPosition[]>(t, '/positions')
+export const getAgenticTrades = (t: string) => agenticFetch<AgenticTrade[]>(t, '/trades?limit=200')
+export const getAgenticOrders = (t: string) => agenticFetch<AgenticOrder[]>(t, '/orders?limit=200')
+export const getAgenticLedger = (t: string) => agenticFetch<AgenticLedger>(t, '/ledger')
+export const getAgenticPredictions = (t: string) => agenticFetch<AgenticPrediction[]>(t, '/predictions')
+export const getAgenticScan = (t: string) => agenticFetch<AgenticScan>(t, '/scanner/latest')
+export const getAgenticEmails = (t: string) => agenticFetch<AgenticEmail[]>(t, '/emails')
+export const getAgenticRisk = (t: string) => agenticFetch<AgenticRiskEvent[]>(t, '/risk-events')
+export const getAgenticActivity = (t: string) => agenticFetch<AgenticActivity[]>(t, '/activity')
+export const getAgenticAccuracy = (t: string) =>
+  agenticFetch<{ evaluated: number; directional_accuracy: number | null; mae_return_pct: number | null }>(t, '/accuracy')
+export const agenticControl = (t: string, action: 'pause' | 'resume' | 'stop_all') =>
+  agenticFetch<{ paused: boolean; emergency_stop: boolean }>(t, '/control', {
+    method: 'POST', body: JSON.stringify({ action }),
+  })
+export const agenticScan = (t: string) =>
+  agenticFetch<{ run_id: string; status: string }>(t, '/scan', {
+    method: 'POST', body: JSON.stringify({ place_orders: true }),
+  })
+export const agenticEvaluate = (t: string) =>
+  agenticFetch<{ evaluated: number }>(t, '/outcomes/evaluate', { method: 'POST' })

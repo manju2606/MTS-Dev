@@ -24,7 +24,8 @@ async def test_summary_lists_calls_eligibility_and_reasons():
     async with engine.begin() as conn:
         await conn.execute(
             text(
-                "TRUNCATE ai_predictions, scanner_runs, paper_orders, risk_events, agent_activity_logs "
+                "TRUNCATE ai_predictions, scanner_runs, paper_orders, risk_events, "
+                "agent_activity_logs "
                 "RESTART IDENTITY CASCADE"
             )
         )

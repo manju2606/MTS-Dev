@@ -430,7 +430,7 @@ async def build_btst_candidates(db, cfg: AgentConfig = CFG) -> list[dict]:
             or (row.ai_score or 0) < cfg.btst_min_ai_score
         ):
             continue
-        # Probability gate: the latest daily model forecast must put the up-move chance at 65% or more.
+        # Probability gate: the latest daily forecast must give at least a 65% up-move chance.
         fc = await db.scalar(
             select(AIPredictionORM)
             .where(AIPredictionORM.symbol == row.symbol, AIPredictionORM.horizon == "daily")

@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import html
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import structlog
@@ -36,7 +37,7 @@ def _esc(v: object) -> str:
     return html.escape("" if v is None else str(v))
 
 
-def render_trade_email(fields: dict[str, object]) -> str:
+def render_trade_email(fields: Mapping[str, Any]) -> str:
     """The spec's trade-email layout. Unknown fields are shown as '—', never invented."""
     order = [
         "Stock",
@@ -114,7 +115,9 @@ async def enqueue(
 async def flush_queue(db: AsyncSession, sender: Sender | None = None, limit: int = 50) -> dict:
     """Deliver queued emails. Failures are retried until MAX_ATTEMPTS, then marked FAILED."""
     if sender is None:
-        from app.infra.email.client import send_email as sender  # noqa: PLC0415
+        from app.infra.email.client import send_email as default_sender  # noqa: PLC0415
+
+        sender = default_sender
     rows = await db.execute(
         select(EmailNotificationORM)
         .where(EmailNotificationORM.status == "QUEUED")

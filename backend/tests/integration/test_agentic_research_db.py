@@ -32,7 +32,7 @@ def _csv(n: int, drift: float, seed: int) -> str:
             "high": close * 1.004,
             "low": close * 0.996,
             "close": close,
-            "volume": rng.integers(9e5, 1.1e6, n),
+            "volume": rng.integers(900_000, 1_100_000, n),
         }
     )
     return df.to_csv(index=False)

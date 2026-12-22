@@ -1,4 +1,5 @@
 from decimal import Decimal as D
+from typing import Any, cast
 
 from app.domain.services.agentic_paper.config import AgentConfig, FeeSchedule, RiskLimits
 from app.domain.services.agentic_paper.execution import (
@@ -33,7 +34,7 @@ def _state(**over) -> PortfolioState:
         quote_age_seconds=5.0,
     )
     base.update(over)
-    return PortfolioState(**base)
+    return PortfolioState(**cast(Any, base))
 
 
 def _entry(**over) -> EntryRequest:
@@ -50,7 +51,7 @@ def _entry(**over) -> EntryRequest:
         idempotency_key="k1",
     )
     base.update(over)
-    return EntryRequest(**base)
+    return EntryRequest(**cast(Any, base))
 
 
 # ── configuration ─────────────────────────────────────────────────────────────

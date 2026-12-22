@@ -61,9 +61,9 @@ def default_value(cfg: AgentConfig, key: str) -> Any:
 def coerce(key: str, value: Any) -> Any:
     """Convert a stored or submitted value and clamp it to the tunable's bounds."""
     t = TUNABLES[key]
-    v = int(value) if t.kind == "int" else D(str(value))
-    v = min(max(v, t.low), t.high)
-    return int(v) if t.kind == "int" else v.quantize(D("0.01"))
+    if t.kind == "int":
+        return min(max(int(value), int(t.low)), int(t.high))
+    return min(max(D(str(value)), t.low), t.high).quantize(D("0.01"))
 
 
 def apply_overrides(cfg: AgentConfig, overrides: Mapping[str, Any]) -> AgentConfig:

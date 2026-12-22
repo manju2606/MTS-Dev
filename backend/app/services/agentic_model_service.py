@@ -11,6 +11,7 @@ import pickle
 import uuid
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -132,7 +133,8 @@ async def fetch_zerodha_history(db: AsyncSession, symbol: str, days: int = 400) 
         )
         await db.flush()
         raise RuntimeError("Zerodha session not connected: historical data unavailable")
-    instruments = await broker.get_instruments("NSE")
+    broker_any: Any = broker
+    instruments = await broker_any.get_instruments("NSE")
     token = next(
         (i["instrument_token"] for i in instruments if i.get("tradingsymbol") == symbol.upper()),
         None,
@@ -141,7 +143,9 @@ async def fetch_zerodha_history(db: AsyncSession, symbol: str, days: int = 400) 
         raise ValueError(f"instrument token not found for {symbol}")
     end = datetime.now(IST).date()
     start = end - timedelta(days=days)
-    candles = await broker.get_historical_candles(token, "day", start.isoformat(), end.isoformat())
+    candles = await broker_any.get_historical_candles(
+        token, "day", start.isoformat(), end.isoformat()
+    )
     df = pd.DataFrame(candles).rename(columns={"date": "date"})
     clean, report = _validate_ohlcv(df)
     await _store(db, symbol.upper(), clean, source="zerodha")
@@ -224,7 +228,7 @@ async def train_horizon(
     # were stored). Replace it, so the horizon is not left without a model.
     servable = champ is not None and await db.get(ModelArtifactORM, champ.id) is not None
     status = "challenger" if servable else "champion"
-    if servable:
+    if champ is not None and servable:
         metrics["vs_champion"] = _compare(metrics, champ.metrics)
     elif champ is not None:
         champ.status = "retired"
@@ -404,6 +408,8 @@ async def drift(db: AsyncSession, horizon: str, *, days: int = 60) -> dict:
         raise ValueError(f"no champion for {horizon}; promote a model first")
     version, bundle = got
     row = await db.scalar(select(ModelVersionORM).where(ModelVersionORM.version == version))
+    if row is None:
+        raise ValueError(f"model version {version} not found")
     m = row.metrics
     symbols = m.get("symbols") or []
     recent = []
@@ -452,7 +458,7 @@ async def drift(db: AsyncSession, horizon: str, *, days: int = 60) -> dict:
                 if v is not None:
                     psis[name] = v
         if psis:
-            worst = max(psis, key=psis.get)
+            worst = max(psis, key=lambda k: psis[k])
             record("data", f"worst PSI ({worst})", psis[worst], 0.10, 0.25)
         proba = ml.full_proba(bundle.classifier, pooled.to_numpy(dtype=float))
         pred = np.argmax(proba, axis=1)
@@ -617,7 +623,7 @@ async def evaluate_outcomes(db: AsyncSession, *, as_of: date | None = None) -> d
             "DOWN": float(pred.prob_down or 0),
             "NEUTRAL": float(pred.prob_neutral or 0),
         }
-        predicted = max(probs, key=probs.get) if any(probs.values()) else "NEUTRAL"
+        predicted = max(probs, key=lambda k: probs[k]) if any(probs.values()) else "NEUTRAL"
         expected = float(pred.expected_return_pct or 0)
         db.add(
             PredictionOutcomeORM(
@@ -636,7 +642,7 @@ async def evaluate_outcomes(db: AsyncSession, *, as_of: date | None = None) -> d
 
 
 async def accuracy_summary(db: AsyncSession, horizon: str | None = None) -> dict:
-    total = await db.scalar(select(func.count(PredictionOutcomeORM.id)))
+    total = int(await db.scalar(select(func.count(PredictionOutcomeORM.id))) or 0)
     correct = await db.scalar(
         select(func.count(PredictionOutcomeORM.id)).where(
             PredictionOutcomeORM.direction_correct.is_(True)
@@ -645,7 +651,7 @@ async def accuracy_summary(db: AsyncSession, horizon: str | None = None) -> dict
     mae = await db.scalar(select(func.avg(PredictionOutcomeORM.abs_error_pct)))
     return {
         "evaluated": int(total or 0),
-        "directional_accuracy": round(correct / total, 4) if total else None,
+        "directional_accuracy": round(int(correct or 0) / total, 4) if total else None,
         "mae_return_pct": round(float(mae), 4) if mae is not None else None,
         "horizon": horizon,
     }

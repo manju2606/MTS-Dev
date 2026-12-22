@@ -14,7 +14,7 @@ def _hist(n: int, drift: float = 0.001, seed: int = 5) -> pd.DataFrame:
             "high": close * 1.01,
             "low": close * 0.99,
             "close": close,
-            "volume": rng.integers(8e5, 1.2e6, n).astype(float),
+            "volume": rng.integers(800_000, 1_200_000, n).astype(float),
         },
         index=idx,
     )

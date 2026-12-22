@@ -82,6 +82,15 @@ class HorizonSpec:
 # ── helpers ───────────────────────────────────────────────────────────────────
 
 
+def _ordered(*vals: float | None, desc: bool) -> bool | None:
+    """True when the values are strictly descending (desc) or ascending. None if any is missing."""
+    if any(v is None for v in vals):
+        return None
+    nums = [float(v) for v in vals if v is not None]
+    pairs = list(zip(nums, nums[1:], strict=False))
+    return all(a > b for a, b in pairs) if desc else all(a < b for a, b in pairs)
+
+
 def _gt(v: float | None, x: float) -> bool | None:
     return None if v is None else v > x
 
@@ -214,8 +223,8 @@ HORIZONS: list[HorizonSpec] = [
         rules=[
             (
                 "Price > 20-day MA > 50-day MA",
-                lambda s: None if None in (s.ltp, s.ma20, s.ma50) else s.ltp > s.ma20 > s.ma50,
-            ),  # type: ignore[operator]
+                lambda s: _ordered(s.ltp, s.ma20, s.ma50, desc=True),
+            ),
             ("1-week return positive", lambda s: _gt(s.perf_1w, 0.0)),
             ("1-month return positive", lambda s: _gt(s.perf_1m, 0.0)),
             ("Mid-to-upper 52-week range (40–90%)", lambda s: _between(s.pos52, 40.0, 90.0)),
@@ -234,8 +243,8 @@ HORIZONS: list[HorizonSpec] = [
         rules=[
             (
                 "Price < 20-day MA < 50-day MA",
-                lambda s: None if None in (s.ltp, s.ma20, s.ma50) else s.ltp < s.ma20 < s.ma50,
-            ),  # type: ignore[operator]
+                lambda s: _ordered(s.ltp, s.ma20, s.ma50, desc=False),
+            ),
             ("1-week return negative", lambda s: _lt(s.perf_1w, 0.0)),
             ("1-month return negative", lambda s: _lt(s.perf_1m, 0.0)),
             ("Lower half of 52-week range (≤ 40%)", lambda s: _between(s.pos52, 0.0, 40.0)),

@@ -48,7 +48,12 @@ async def fetch_series(period: str = "2y") -> dict[str, list[tuple[date, float, 
 
 def _aligned(
     series: dict,
-) -> tuple[list[date], R.IndexBars, list[float | None], list[float | None]]:
+) -> tuple[
+    list[date],
+    R.IndexBars,
+    list[tuple[float | None, float | None, float | None]],
+    list[float | None],
+]:
     """Nifty trading days. Bank Nifty and VIX match by date; a missing day keeps the last value."""
     nifty_rows = series.get(NIFTY) or []
     if not nifty_rows:
@@ -76,22 +81,25 @@ def _aligned(
     bank_l = carry(bank_rows, lambda r: r[2])
     vix_rows = series.get(VIX) or []
     vix = carry(vix_rows, lambda r: r[3])
-    bank_aligned = list(zip(bank_h, bank_l, bank_c, strict=True))
+    bank_aligned: list[tuple[float | None, float | None, float | None]] = list(
+        zip(bank_h, bank_l, bank_c, strict=True)
+    )
     return dates, nifty, bank_aligned, vix
 
 
 def history(series: dict, *, min_history: int = MIN_HISTORY) -> list[tuple[date, R.RegimeResult]]:
     """Classify every day using only the bars up to that day (no look-ahead)."""
     dates, nifty, bank_aligned, vix = _aligned(series)
-    out = []
+    out: list[tuple[date, R.RegimeResult]] = []
     for i in range(min_history, len(dates)):
         n_slice = R.IndexBars(nifty.highs[: i + 1], nifty.lows[: i + 1], nifty.closes[: i + 1])
         b = bank_aligned[: i + 1]
-        b_ok = b and all(x is not None for t in b for x in t)
         b_slice = None
-        if b_ok:
+        if b and all(x is not None for t in b for x in t):
             b_slice = R.IndexBars(
-                highs=[t[0] for t in b], lows=[t[1] for t in b], closes=[t[2] for t in b]
+                highs=[float(t[0]) for t in b if t[0] is not None],
+                lows=[float(t[1]) for t in b if t[1] is not None],
+                closes=[float(t[2]) for t in b if t[2] is not None],
             )
         v_now = vix[i] if vix and i < len(vix) else None
         v_slice = [v_now] if v_now is not None else None

@@ -12,6 +12,7 @@ import time
 import uuid
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -76,7 +77,7 @@ async def fetch_nse_history(symbol: str, months: int = 13) -> pd.DataFrame:
 
 async def sync_history(db: AsyncSession, symbols: list[str], months: int = 13) -> dict:
     sem = asyncio.Semaphore(6)
-    report: dict[str, object] = {"synced": [], "failed": {}}
+    report: dict[str, Any] = {"synced": [], "failed": {}}
 
     async def one(sym: str) -> None:
         async with sem:
@@ -101,7 +102,7 @@ async def purge_old_history(db: AsyncSession) -> int:
     res = await db.execute(
         delete(MarketDailyOHLCVORM).where(MarketDailyOHLCVORM.trade_date < cutoff)
     )
-    return int(res.rowcount or 0)
+    return int(getattr(res, "rowcount", 0) or 0)
 
 
 # ── training ──────────────────────────────────────────────────────────────────
@@ -197,7 +198,7 @@ async def analyze(db: AsyncSession, symbols: list[str]) -> dict:
     mood = await mood_context()
     breadth = (mood.get("stock_breadth") or {}).get("up_pct")
     breadth = float(breadth) if breadth is not None else None
-    active: dict[str, tuple[str, object]] = {}
+    active: dict[str, tuple[str, ml.TrainedBundle]] = {}
     for h in HORIZON_KEYS:
         got = await ms.champion(db, h)
         if got is not None:
@@ -271,7 +272,7 @@ async def analyze(db: AsyncSession, symbols: list[str]) -> dict:
                     explanation="Research forecast; see candidate rules for the decision.",
                 )
             )
-        daily = forecasts.get("daily")
+        daily: dict[str, Any] | None = forecasts.get("daily")  # type: ignore[assignment]
         exp_pct = daily["expected_return_pct"] if daily else 0.0  # type: ignore[index]
         rr = rs.expected_rr(exp_pct, atr_pct)
         bull = ai_score(bullish_components(snap, breadth_up_pct=breadth, rr=rr))
@@ -305,7 +306,7 @@ async def analyze(db: AsyncSession, symbols: list[str]) -> dict:
         ).action
         levels = rs.trade_levels(side, close, atr) if atr else None
         listed = decision in ("BUY", "SELL") and levels is not None and decision == side
-        if listed:
+        if listed and levels is not None:
             candidates.append(
                 {
                     "symbol": sym,
@@ -382,6 +383,8 @@ async def _run_job(job_id: uuid.UUID, kind: str, symbols: list[str] | None, mont
 
     async with AsyncSessionLocal() as db:
         job = await db.get(ResearchJobORM, job_id)
+        if job is None:
+            return
         try:
             universe = symbols or await _universe_with_fallback(db)
             job.progress = f"syncing {len(universe)} symbols"
@@ -413,6 +416,8 @@ async def _run_job(job_id: uuid.UUID, kind: str, symbols: list[str] | None, mont
         except Exception as exc:
             await db.rollback()
             job = await db.get(ResearchJobORM, job_id)
+            if job is None:
+                return
             job.status = "FAILED"
             job.finished_at = _now()
             job.error = str(exc)[:1000]
@@ -490,7 +495,7 @@ async def target_tracker(
     for t in rows:
         key = t.closed_at.date().isoformat()
         by_day[key] = by_day.get(key, 0.0) + float(t.net_pnl)
-    series = [
+    series: list[dict[str, Any]] = [
         {"date": k, "net_pnl": round(v, 2), "return_pct": round(v / starting_capital * 100, 3)}
         for k, v in sorted(by_day.items())
     ]

@@ -5,6 +5,7 @@ Uses TEST_DATABASE_URL. Tables are created by tests/conftest.py.
 
 import os
 from decimal import Decimal as D
+from typing import Any, cast
 
 import pytest
 from sqlalchemy import select
@@ -43,7 +44,7 @@ def _cand(key: str, **over) -> svc.Candidate:
         idempotency_key=key,
     )
     base.update(over)
-    return svc.Candidate(**base)
+    return svc.Candidate(**cast(Any, base))
 
 
 async def _clean_db():

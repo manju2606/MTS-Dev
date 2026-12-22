@@ -140,7 +140,7 @@ async def optimizer(db: AsyncSession) -> dict[str, Any]:
         row = rows.get(key)
         applied = bool(row and row.applied)
         default = tuning.default_value(svc.CFG, key)
-        current = tuning.coerce(key, row.value["v"]) if applied else default
+        current = tuning.coerce(key, row.value["v"]) if (applied and row is not None) else default
         sug = by_key.get(key)
         settings.append(
             {
@@ -219,7 +219,7 @@ async def _risk_codes(db: AsyncSession, since: datetime, symbols: set[str]) -> d
     ).all()
     codes: dict[tuple[str, str], str] = {}
     for symbol, code, created in rows:
-        codes.setdefault((symbol, created.date().isoformat()), code)
+        codes.setdefault((str(symbol), created.date().isoformat()), str(code))
     return codes
 
 
@@ -286,7 +286,9 @@ async def missed_opportunities(db: AsyncSession, days: int = 7) -> dict[str, Any
         "min_score": cfg.scan_min_ai_score,
         "count": len(items),
         "evaluated": len(evaluated),
-        "would_have_hit_target": sum(1 for i in evaluated if i["outcome"]["target_hit"]),
+        "would_have_hit_target": sum(
+            1 for i in evaluated if i["outcome"] is not None and i["outcome"]["target_hit"]
+        ),
         "items": items,
     }
 

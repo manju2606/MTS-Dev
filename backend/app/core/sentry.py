@@ -21,6 +21,5 @@ def init_sentry() -> None:
         environment=settings.ENVIRONMENT,
         integrations=[StarletteIntegration(), FastApiIntegration()],
         traces_sample_rate=0.1,
-        send_default_pii=False,
     )
     log.info("sentry.initialized", environment=settings.ENVIRONMENT)

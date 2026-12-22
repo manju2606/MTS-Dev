@@ -127,7 +127,7 @@ async def job_scan_cycle() -> None:
             symbols = await scanner.default_universe(DEFAULT_UNIVERSE_LIMIT)
             source = "nse"
         except Exception as exc:
-            symbols = await scanner.last_good_universe(db)
+            symbols = await scanner.last_good_universe(db) or []
             source = "last_good"
             await svc.log_activity(
                 db,

@@ -7,6 +7,7 @@ the same date always gives the same summary. Nothing is estimated or filled in.
 from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -123,7 +124,7 @@ async def build_summary(db: AsyncSession, day: date) -> dict:
     ok_runs = [r for r in runs if r.status == "OK" and r.summary]
     screens: dict[str, set[str]] = {}
     if ok_runs:
-        hs = ok_runs[-1].summary.get("horizon_screens") or {}
+        hs = (ok_runs[-1].summary or {}).get("horizon_screens") or {}
         screens = {k: set(v) for k, v in hs.items()}
 
     pauses = [a for a in acts if a.action in ("CONTROL_PAUSE", "CONTROL_STOP_ALL", "CONTROL_START")]
@@ -152,7 +153,7 @@ async def build_summary(db: AsyncSession, day: date) -> dict:
             return "eligible (intraday short screen)"
         return "not in the intraday short screen, so the engine does not trade it"
 
-    buy_rows = [
+    buy_rows: list[dict[str, Any]] = [
         {
             "symbol": c.symbol,
             "ai_score": c.ai_score,
@@ -164,7 +165,7 @@ async def build_summary(db: AsyncSession, day: date) -> dict:
         }
         for c in buys
     ]
-    sell_rows = [
+    sell_rows: list[dict[str, Any]] = [
         {
             "symbol": c.symbol,
             "ai_score": c.ai_score,
@@ -208,8 +209,8 @@ async def build_summary(db: AsyncSession, day: date) -> dict:
             f"{len(untradeable_sells)} SELL call(s) are not in the intraday short screen."
         )
     risk_counts: dict[str, int] = {}
-    for r in risks:
-        risk_counts[r.code] = risk_counts.get(r.code, 0) + 1
+    for risk in risks:
+        risk_counts[risk.code] = risk_counts.get(risk.code, 0) + 1
     if risk_counts:
         reasons.append(
             "Risk checks blocked: "
@@ -221,7 +222,7 @@ async def build_summary(db: AsyncSession, day: date) -> dict:
     for o in orders:
         if o.status in ("FILLED", "PARTIAL"):
             entered.setdefault((o.strategy or "").upper(), []).append(o.symbol)
-    by_type = {}
+    by_type: dict[str, dict[str, list[str]]] = {}
     for t in TRADE_TYPES:
         by_type[t] = {
             "buy_calls": [r["symbol"] for r in buy_rows if r["trade_type"] == t],

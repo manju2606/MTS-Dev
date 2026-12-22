@@ -30,6 +30,7 @@ from app.infra.db.agentic_paper_models import (
 )
 from app.services import agentic_paper_service as svc
 from app.services.agentic_paper_service import Candidate
+from app.services.agentic_trade_alerts import alert_call
 from app.services.nse_mcp_service import snapshot_for_symbols
 
 log = structlog.get_logger()
@@ -127,6 +128,17 @@ async def run_scan(
                     explanation=reason,
                 )
             )
+            if decision in ("BUY", "SELL"):
+                await alert_call(
+                    db,
+                    symbol=snap.symbol,
+                    side=decision,
+                    score=best.total,
+                    reference=snap.ltp,
+                    horizon="scan",
+                    model_version=None,
+                    source="scanner",
+                )
 
         bullish = sorted(rows, key=lambda r: r["bull"], reverse=True)[:50]
         bearish = sorted(rows, key=lambda r: r["bear"], reverse=True)[:50]

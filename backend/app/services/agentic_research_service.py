@@ -29,6 +29,7 @@ from app.infra.db.agentic_paper_models import (
     ResearchJobORM,
 )
 from app.services import agentic_model_service as ms
+from app.services.agentic_trade_alerts import alert_call
 
 log = structlog.get_logger()
 IST = ZoneInfo("Asia/Kolkata")
@@ -172,6 +173,23 @@ async def _save_calls(db: AsyncSession, calls: list[dict]) -> None:
                 },
                 explanation=c["reason"],
             )
+        )
+        await alert_call(
+            db,
+            symbol=c["symbol"],
+            side=c["side"],
+            score=c["score"],
+            reference=c["entry"],
+            expected_price=c["predicted_price"],
+            expected_return_pct=c["expected_return_pct"],
+            prob_up=c["prob_up"],
+            prob_down=c["prob_down"],
+            horizon="next session",
+            model_version=None,
+            stop=c["stop_loss"],
+            target1=c["target1"],
+            target2=c["target2"],
+            source="research",
         )
 
 

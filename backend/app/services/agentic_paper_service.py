@@ -51,11 +51,19 @@ from app.infra.db.agentic_paper_models import (
     PaperTransactionORM,
     RiskEventORM,
 )
+from app.services.agentic_trade_alerts import alert_exit, alert_fill, alert_lockout
 
 log = structlog.get_logger()
 IST = ZoneInfo("Asia/Kolkata")
 D = Decimal
 CFG = AgentConfig()
+LOCKOUT_CODES = {
+    "DAILY_LOSS_LOCKOUT",
+    "WEEKLY_LOSS_LOCKOUT",
+    "CONSECUTIVE_LOSSES",
+    "DRAWDOWN_LOCKOUT",
+    "EMERGENCY_STOP",
+}
 PORTFOLIO_NAME = "Agentic Paper"
 
 
@@ -276,6 +284,10 @@ async def place_entry(
             min_risk_reward=cfg.min_risk_reward,
         )
         reasons.extend(verdict.reasons)
+        for r in verdict.reasons:
+            code = r.split(":", 1)[0]
+            if code in LOCKOUT_CODES:
+                await alert_lockout(db, code=code, message=r)
 
     if not reasons:
         if c.order_type == "BTST_OPEN":
@@ -402,6 +414,23 @@ async def place_entry(
             "fees": str(fees),
         },
     )
+    await alert_fill(
+        db,
+        order_id=order_id,
+        symbol=c.symbol,
+        side=c.side,
+        strategy=c.strategy,
+        quantity=qty,
+        price=price,
+        fees=fees,
+        stop=c.stop_loss,
+        target1=c.target1,
+        target2=c.target2,
+        capital_remaining=D(str(p.cash)),
+        investment=price * qty,
+        risk=per_share_risk * qty,
+        score=None,
+    )
     await db.flush()
     return {
         "status": status,
@@ -469,9 +498,10 @@ async def _close_part(
     kind = "SELL" if pos.side == "BUY" else "BUY"
     await _ledger_append(db, p, kind, pos.symbol, qty, cash_delta, f"exit:{pos.id}:{action.kind}")
 
+    trade_id = uuid.uuid4()
     db.add(
         PaperTradeORM(
-            id=uuid.uuid4(),
+            id=trade_id,
             portfolio_id=p.id,
             position_id=pos.id,
             symbol=pos.symbol,
@@ -485,6 +515,16 @@ async def _close_part(
             net_pnl=net,
             closed_at=_now(),
         )
+    )
+    await alert_exit(
+        db,
+        trade_id=trade_id,
+        symbol=pos.symbol,
+        kind=str(action.kind),
+        quantity=qty,
+        exit_price=price,
+        net_pnl=net,
+        strategy=pos.strategy,
     )
     pos.quantity = remaining - qty
     pos.realized_pnl = D(str(pos.realized_pnl)) + net

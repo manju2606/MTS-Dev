@@ -258,7 +258,7 @@ async def missed_opportunities(db: AsyncSession, days: int = 7) -> dict[str, Any
             break
 
     codes = await _risk_codes(db, since, {p.symbol for p, _ in picked})
-    items = []
+    items: list[dict[str, Any]] = []
     for pred, outcome in picked:
         code = codes.get((pred.symbol, pred.predicted_at.date().isoformat()))
         items.append(
@@ -280,15 +280,13 @@ async def missed_opportunities(db: AsyncSession, days: int = 7) -> dict[str, Any
                 },
             }
         )
-    evaluated = [i for i in items if i["outcome"] is not None]
+    evaluated: list[dict[str, Any]] = [i for i in items if i["outcome"] is not None]
     return {
         "days": days,
         "min_score": cfg.scan_min_ai_score,
         "count": len(items),
         "evaluated": len(evaluated),
-        "would_have_hit_target": sum(
-            1 for i in evaluated if i["outcome"] is not None and i["outcome"]["target_hit"]
-        ),
+        "would_have_hit_target": sum(1 for i in evaluated if i["outcome"]["target_hit"]),
         "items": items,
     }
 

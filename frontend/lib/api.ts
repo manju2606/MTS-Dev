@@ -7089,3 +7089,23 @@ export type EarlyOpportunity = {
 }
 export const getEarlyOpportunity = (t: string, symbol: string) =>
   agenticFetch<EarlyOpportunity>(t, `/early/${encodeURIComponent(symbol)}`)
+
+// Model lab: challengers, champion, promotion (admin approval) and drift checks.
+export type ModelRow = {
+  version_id: string; version: string; algorithm: string; status: 'champion' | 'challenger' | 'retired'
+  trained_at: string; promoted_by: string | null; promoted_at: string | null; train_rows: number
+  metrics: { test_rows?: number; directional_accuracy?: number; brier_up?: number; log_loss?: number
+    f1_up?: number; calibration_ece_up?: number; signal?: { expectancy_pct?: number | null; profit_factor?: number | null; max_drawdown_pct?: number | null; signals?: number }
+    vs_champion?: { brier_up_delta: number | null; directional_accuracy_delta: number | null; log_loss_delta: number | null; promotion_gates: Record<string, boolean> } }
+  top_features: { feature: string; importance: number }[]
+}
+export type DriftCheck = { kind: string; metric: string; value: number; status: 'OK' | 'WATCH' | 'ALERT'; watch: number; alert: number }
+export type DriftReport = { horizon: string; version: string; checks: DriftCheck[]; overall: 'OK' | 'WATCH' | 'ALERT'; note: string }
+export const getModelLeaderboard = (t: string, horizon: string) =>
+  agenticFetch<ModelRow[]>(t, `/models/leaderboard?horizon=${horizon}`)
+export const getModelDrift = (t: string, horizon: string) =>
+  agenticFetch<DriftReport>(t, `/models/drift?horizon=${horizon}`)
+export const promoteModel = (t: string, versionId: string, note: string) =>
+  agenticFetch<{ version: string; horizon: string; replaced: string | null }>(t, `/models/${versionId}/promote`, {
+    method: 'POST', body: JSON.stringify({ note }),
+  })

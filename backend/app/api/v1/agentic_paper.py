@@ -342,6 +342,13 @@ async def latest_scan(_: CurrentUser, db: DBSession) -> dict | None:
 class HorizonBody(BaseModel):
     horizon: Literal["daily", "weekly", "monthly"]
     symbols: list[str] = []
+    algorithm: Literal[
+        "xgboost", "lightgbm", "random_forest", "extra_trees", "logistic_regression"
+    ] = "xgboost"
+
+
+class PromoteBody(BaseModel):
+    note: str = Field(min_length=3, max_length=500)
 
 
 class CsvHistoryBody(BaseModel):
@@ -388,7 +395,7 @@ async def train(body: HorizonBody, db: DBSession) -> dict:
     if not symbols:
         raise HTTPException(status_code=422, detail="provide the symbols to train on")
     try:
-        result = await ms.train_horizon(db, body.horizon, symbols)
+        result = await ms.train_horizon(db, body.horizon, symbols, algorithm=body.algorithm)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     await db.commit()
@@ -674,3 +681,41 @@ async def early_opportunity(symbol: str) -> dict:
     if not symbol.replace("-", "").replace("&", "").isalnum():
         raise HTTPException(status_code=422, detail="invalid symbol")
     return await mtf.analyse_early(symbol)
+
+
+@router.get("/models/leaderboard", dependencies=[Depends(_enabled)])
+async def model_leaderboard(
+    _: CurrentUser, db: DBSession, horizon: Literal["daily", "weekly", "monthly"] = "daily"
+) -> list[dict]:
+    from app.services import agentic_model_service as ms
+
+    return await ms.leaderboard(db, horizon)
+
+
+@router.post("/models/{version_id}/promote", dependencies=[Depends(_enabled), _admin])
+async def model_promote(
+    version_id: uuid.UUID, body: PromoteBody, user: CurrentUser, db: DBSession
+) -> dict:
+    """Admin approval: make a challenger the champion. Gates must pass; nothing promotes itself."""
+    from app.services import agentic_model_service as ms
+
+    try:
+        out = await ms.promote(db, version_id, approver=user.email, note=body.note)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await db.commit()
+    return out
+
+
+@router.get("/models/drift", dependencies=[Depends(_enabled)])
+async def model_drift(
+    _: CurrentUser, db: DBSession, horizon: Literal["daily", "weekly", "monthly"] = "daily"
+) -> dict:
+    from app.services import agentic_model_service as ms
+
+    try:
+        out = await ms.drift(db, horizon)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await db.commit()
+    return out

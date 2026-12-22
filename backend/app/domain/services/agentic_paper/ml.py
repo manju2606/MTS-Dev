@@ -122,6 +122,10 @@ class TrainedBundle:
     metrics: dict = field(default_factory=dict)
 
 
+ALGORITHMS = ("xgboost", "lightgbm", "random_forest", "extra_trees", "logistic_regression")
+CLASSES = (0, 1, 2)  # 0 = down, 1 = neutral, 2 = up
+
+
 def _fit_classifier(algorithm: str, x: np.ndarray, y: np.ndarray):
     if algorithm == "xgboost":
         from xgboost import XGBClassifier
@@ -149,6 +153,24 @@ def _fit_classifier(algorithm: str, x: np.ndarray, y: np.ndarray):
             random_state=42,
             verbose=-1,
         )
+    elif algorithm == "random_forest":
+        from sklearn.ensemble import RandomForestClassifier
+
+        model = RandomForestClassifier(
+            n_estimators=300, max_depth=6, min_samples_leaf=20, random_state=42, n_jobs=1
+        )
+    elif algorithm == "extra_trees":
+        from sklearn.ensemble import ExtraTreesClassifier
+
+        model = ExtraTreesClassifier(
+            n_estimators=300, max_depth=6, min_samples_leaf=20, random_state=42, n_jobs=1
+        )
+    elif algorithm == "logistic_regression":
+        from sklearn.linear_model import LogisticRegression
+        from sklearn.pipeline import make_pipeline
+        from sklearn.preprocessing import StandardScaler
+
+        model = make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000, C=1.0))
     else:
         raise ValueError(f"unknown algorithm {algorithm!r}")
     model.fit(x, y)
@@ -160,18 +182,149 @@ def _fit_regressor(algorithm: str, x: np.ndarray, y: np.ndarray):
         from xgboost import XGBRegressor
 
         model = XGBRegressor(n_estimators=200, max_depth=3, learning_rate=0.05, random_state=42)
-    else:
+    elif algorithm == "lightgbm":
         from lightgbm import LGBMRegressor
 
         model = LGBMRegressor(
             n_estimators=200, max_depth=3, learning_rate=0.05, random_state=42, verbose=-1
         )
+    elif algorithm == "random_forest":
+        from sklearn.ensemble import RandomForestRegressor
+
+        model = RandomForestRegressor(
+            n_estimators=300, max_depth=6, min_samples_leaf=20, random_state=42, n_jobs=1
+        )
+    elif algorithm == "extra_trees":
+        from sklearn.ensemble import ExtraTreesRegressor
+
+        model = ExtraTreesRegressor(
+            n_estimators=300, max_depth=6, min_samples_leaf=20, random_state=42, n_jobs=1
+        )
+    elif algorithm == "logistic_regression":
+        from sklearn.linear_model import Ridge
+        from sklearn.pipeline import make_pipeline
+        from sklearn.preprocessing import StandardScaler
+
+        model = make_pipeline(StandardScaler(), Ridge(alpha=1.0))
+    else:
+        raise ValueError(f"unknown algorithm {algorithm!r}")
     model.fit(x, y)
     return model
 
 
+def full_proba(model, x: np.ndarray) -> np.ndarray:
+    """Probabilities as an (n, 3) array in the order down, neutral, up, whatever the model saw.
+
+    A training fold can lack a class, and then a model returns fewer columns. Missing classes
+    get probability 0 so every algorithm is compared on the same three outcomes.
+    """
+    raw = model.predict_proba(x)
+    out = np.zeros((len(x), len(CLASSES)))
+    for col, cls in enumerate(model.classes_):
+        out[:, int(cls)] = raw[:, col]
+    return out
+
+
 def _brier_up(proba_up: np.ndarray, y_true_up: np.ndarray) -> float:
     return float(np.mean((proba_up - y_true_up) ** 2))
+
+
+def classification_extras(proba: np.ndarray, truth: np.ndarray, pred: np.ndarray) -> dict:
+    """F1 for the up class, multiclass log loss, and calibration of P(up) in deciles."""
+    tp = int(np.sum((pred == 2) & (truth == 2)))
+    fp = int(np.sum((pred == 2) & (truth != 2)))
+    fn = int(np.sum((pred != 2) & (truth == 2)))
+    f1 = (2 * tp / (2 * tp + fp + fn)) if (2 * tp + fp + fn) else None
+    eps = 1e-12
+    p_true = np.clip(proba[np.arange(len(truth)), truth], eps, 1.0)
+    log_loss = float(-np.mean(np.log(p_true)))
+    p_up = proba[:, 2]
+    y_up = (truth == 2).astype(float)
+    bins = np.clip((p_up * 10).astype(int), 0, 9)
+    ece = 0.0
+    reliability = []
+    for b in range(10):
+        mask = bins == b
+        if not mask.any():
+            continue
+        conf = float(p_up[mask].mean())
+        acc = float(y_up[mask].mean())
+        ece += mask.mean() * abs(conf - acc)
+        reliability.append(
+            {
+                "bin": b / 10,
+                "n": int(mask.sum()),
+                "mean_pred": round(conf, 3),
+                "observed_up": round(acc, 3),
+            }
+        )
+    return {
+        "f1_up": None if f1 is None else round(f1, 4),
+        "log_loss": round(log_loss, 4),
+        "calibration_ece_up": round(float(ece), 4),
+        "reliability": reliability,
+    }
+
+
+def signal_stats(pred: np.ndarray, fwd_return: np.ndarray) -> dict:
+    """Research only: what trading the predicted direction would have earned on the test folds.
+
+    Up predictions take the forward return, down predictions take its negative, and neutral is
+    skipped. This measures the model. It is not a paper trade.
+    """
+    take = pred != 1
+    if not take.any():
+        return {
+            "signals": 0,
+            "expectancy_pct": None,
+            "profit_factor": None,
+            "max_drawdown_pct": None,
+        }
+    signed = np.where(pred[take] == 2, fwd_return[take], -fwd_return[take]) * 100
+    wins = signed[signed > 0]
+    losses = -signed[signed <= 0]
+    pf = float(wins.sum() / losses.sum()) if losses.sum() > 0 else None
+    equity = np.cumsum(signed)
+    peak = np.maximum.accumulate(np.concatenate([[0.0], equity]))[1:]
+    dd = float(np.min(equity - peak)) if len(equity) else 0.0
+    return {
+        "signals": int(take.sum()),
+        "expectancy_pct": round(float(signed.mean()), 4),
+        "profit_factor": None if pf is None else round(pf, 3),
+        "max_drawdown_pct": round(dd, 3),
+    }
+
+
+def feature_edges(x: np.ndarray) -> dict[str, list[float]]:
+    """Decile edges of each feature on the training data, used later to detect data drift."""
+    qs = np.linspace(0.1, 0.9, 9)
+    return {name: [float(v) for v in np.quantile(x[:, i], qs)] for i, name in enumerate(FEATURES)}
+
+
+def psi(edges: list[float], values: np.ndarray) -> float | None:
+    """Population stability index of recent values against the training deciles.
+
+    Rule of thumb: below 0.1 stable, 0.1 to 0.25 watch, above 0.25 shifted.
+    """
+    if len(values) == 0:
+        return None
+    eps = 1e-6
+    expected = np.full(10, 0.1)
+    bins = np.searchsorted(np.asarray(edges), values, side="right")
+    actual = np.bincount(bins, minlength=10)[:10] / len(values)
+    return float(np.sum((actual - expected) * np.log((actual + eps) / (expected + eps))))
+
+
+def feature_importance(model, top: int = 8) -> list[dict]:
+    est = model.steps[-1][1] if hasattr(model, "steps") else model
+    if hasattr(est, "feature_importances_"):
+        imp = np.asarray(est.feature_importances_, dtype=float)
+    elif hasattr(est, "coef_"):
+        imp = np.abs(np.asarray(est.coef_, dtype=float)).mean(axis=0)
+    else:
+        return []
+    order = np.argsort(imp)[::-1][:top]
+    return [{"feature": FEATURES[i], "importance": round(float(imp[i]), 4)} for i in order]
 
 
 def train_bundle(
@@ -185,6 +338,8 @@ def train_bundle(
     max_splits: int = 12,
 ) -> TrainedBundle:
     """Walk-forward evaluation, then a final fit on all labelled rows."""
+    if algorithm not in ALGORITHMS:
+        raise ValueError(f"unknown algorithm {algorithm!r}")
     # Align by position: pooled multi-symbol frames repeat dates, so a date-index join would
     # multiply rows (each date paired with every symbol's copy).
     data = feats.reset_index(drop=True).join(targets.reset_index(drop=True)).dropna()
@@ -205,9 +360,10 @@ def train_bundle(
     abs_err: list[float] = []
     sq_err: list[float] = []
     tp = fp = fn = 0
+    all_proba, all_truth, all_pred, all_fwd = [], [], [], []
     for sp in splits:
         clf = _fit_classifier(algorithm, x_all[sp.train], y_cls[sp.train])
-        proba = clf.predict_proba(x_all[sp.test])
+        proba = full_proba(clf, x_all[sp.test])
         pred = np.argmax(proba, axis=1)
         truth = y_cls[sp.test]
         correct += int(np.sum(pred == truth))
@@ -216,6 +372,10 @@ def train_bundle(
         tp += int(np.sum((pred == 2) & (truth == 2)))
         fp += int(np.sum((pred == 2) & (truth != 2)))
         fn += int(np.sum((pred != 2) & (truth == 2)))
+        all_proba.append(proba)
+        all_truth.append(truth)
+        all_pred.append(pred)
+        all_fwd.append(y_reg[sp.test])
         reg = _fit_regressor(algorithm, x_all[sp.train], y_reg[sp.train])
         err = reg.predict(x_all[sp.test]) - y_reg[sp.test]
         abs_err.extend(np.abs(err).tolist())
@@ -224,6 +384,12 @@ def train_bundle(
     clf = _fit_classifier(algorithm, x_all, y_cls)
     reg = _fit_regressor(algorithm, x_all, y_reg)
     in_sample_resid = reg.predict(x_all) - y_reg
+    proba_cat = np.vstack(all_proba)
+    truth_cat = np.concatenate(all_truth)
+    pred_cat = np.concatenate(all_pred)
+    fwd_cat = np.concatenate(all_fwd)
+    extras = classification_extras(proba_cat, truth_cat, pred_cat)
+    base = np.bincount(y_cls, minlength=3) / len(y_cls)
     metrics = {
         "splits": len(splits),
         "test_rows": total,
@@ -234,6 +400,18 @@ def train_bundle(
         "mae_return": round(float(np.mean(abs_err)), 6) if abs_err else None,
         "rmse_return": round(float(np.sqrt(np.mean(sq_err))), 6) if sq_err else None,
         "algorithm": algorithm,
+        "f1_up": extras["f1_up"],
+        "log_loss": extras["log_loss"],
+        "calibration_ece_up": extras["calibration_ece_up"],
+        "reliability": extras["reliability"],
+        "signal": signal_stats(pred_cat, fwd_cat),
+        "base_rate": {
+            "down": round(float(base[0]), 4),
+            "neutral": round(float(base[1]), 4),
+            "up": round(float(base[2]), 4),
+        },
+        "feature_edges": feature_edges(x_all),
+        "feature_importance": feature_importance(clf),
     }
     return TrainedBundle(
         horizon=horizon,
@@ -264,7 +442,7 @@ def predict_latest(bundle: TrainedBundle, feats: pd.DataFrame) -> Forecast | Non
     if row.isna().any(axis=None):
         return None  # not enough history for every feature: no forecast rather than a guess
     x = row.to_numpy(dtype=float)
-    proba = bundle.classifier.predict_proba(x)[0]
+    proba = full_proba(bundle.classifier, x)[0]
     exp_ret = float(bundle.regressor.predict(x)[0])
     return Forecast(
         prob_up=float(proba[2]),

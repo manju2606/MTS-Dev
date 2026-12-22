@@ -197,7 +197,12 @@ async def analyze(db: AsyncSession, symbols: list[str]) -> dict:
     mood = await mood_context()
     breadth = (mood.get("stock_breadth") or {}).get("up_pct")
     breadth = float(breadth) if breadth is not None else None
-    bundles = {h: ms._ACTIVE[h][1] for h in HORIZON_KEYS if h in ms._ACTIVE}
+    active: dict[str, tuple[str, object]] = {}
+    for h in HORIZON_KEYS:
+        got = await ms.champion(db, h)
+        if got is not None:
+            active[h] = got
+    bundles = {h: v[1] for h, v in active.items()}
 
     candidates: list[dict] = []
     predictions: list[dict] = []
@@ -256,7 +261,7 @@ async def analyze(db: AsyncSession, symbols: list[str]) -> dict:
                     prob_neutral=D(str(round(fc.prob_neutral, 4))),
                     ai_score=0,
                     decision="WAIT",
-                    model_version=ms._ACTIVE[h][0],
+                    model_version=active[h][0],
                     feature_snapshot={
                         "interval_pct": [
                             round(fc.interval_low_pct, 3),
@@ -345,7 +350,7 @@ async def analyze(db: AsyncSession, symbols: list[str]) -> dict:
         "skipped_count": len(skipped),
         "skipped_sample": skipped[:20],
         "analyzed": len(predictions),
-        "models_active": {h: ms._ACTIVE[h][0] for h in HORIZON_KEYS if h in ms._ACTIVE},
+        "models_active": {h: v[0] for h, v in active.items()},
     }
 
 

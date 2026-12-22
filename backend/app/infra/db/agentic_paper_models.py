@@ -19,6 +19,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     Numeric,
     String,
     Text,
@@ -245,6 +246,11 @@ class ModelVersionORM(Base):
     feature_names: Mapped[list] = mapped_column(JSONB, nullable=False)
     artifact_path: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # challenger | champion | retired. Only a champion makes forecasts. Promotion is explicit.
+    status: Mapped[str] = mapped_column(String(12), nullable=False, default="challenger")
+    promoted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    promoted_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    approval_note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class AIPredictionORM(Base):
@@ -380,3 +386,31 @@ class MarketRegimeORM(Base):
     confidence: Mapped[str] = mapped_column(String(8), nullable=False)
     evidence: Mapped[dict] = mapped_column(JSONB, nullable=False)
     computed_at: Mapped[datetime] = mapped_column(DateTime, default=ist_now)
+
+
+class ModelArtifactORM(Base):
+    """Serialized fitted model, so a champion can be reloaded after a restart."""
+
+    __tablename__ = "model_artifacts"
+
+    version_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("model_versions.id", ondelete="CASCADE"), primary_key=True
+    )
+    payload: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=ist_now)
+
+
+class ModelDriftEventORM(Base):
+    """A drift check that was not OK. OK checks are reported live, not stored."""
+
+    __tablename__ = "model_drift_events"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    horizon: Mapped[str] = mapped_column(String(10), nullable=False)
+    version: Mapped[str] = mapped_column(String(60), nullable=False)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)  # data | prediction | performance
+    metric: Mapped[str] = mapped_column(String(80), nullable=False)
+    value: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False)
+    threshold: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False)
+    status: Mapped[str] = mapped_column(String(8), nullable=False)  # WATCH | ALERT
+    detected_at: Mapped[datetime] = mapped_column(DateTime, default=ist_now)

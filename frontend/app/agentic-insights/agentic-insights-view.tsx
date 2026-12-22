@@ -14,6 +14,11 @@ import {
   getMultiTimeframe,
   getEarlyOpportunity,
   type EarlyOpportunity,
+  getModelLeaderboard,
+  getModelDrift,
+  promoteModel,
+  type ModelRow,
+  type DriftReport,
   type MtfAnalysis,
   type Regime,
   setInsightsSetting,
@@ -23,11 +28,12 @@ import {
   type Optimizer,
 } from '@/lib/api'
 
-type Tab = 'regime' | 'mtf' | 'early' | 'missed' | 'quality' | 'allocation' | 'optimizer'
+type Tab = 'regime' | 'mtf' | 'early' | 'models' | 'missed' | 'quality' | 'allocation' | 'optimizer'
 const TABS: { id: Tab; label: string }[] = [
   { id: 'regime', label: 'Market regime' },
   { id: 'mtf', label: 'Multi-timeframe' },
   { id: 'early', label: 'Early radar' },
+  { id: 'models', label: 'Model lab' },
   { id: 'missed', label: 'Missed opportunities' },
   { id: 'quality', label: 'Decision quality' },
   { id: 'allocation', label: 'Capital allocation' },
@@ -239,6 +245,112 @@ function EarlyTab({ token }: { token: string }) {
             </div>
           )}
           <p className="text-gray-400">{data.source} · as of {data.as_of} IST</p>
+        </div>
+      )}
+    </Panel>
+  )
+}
+
+function ModelsTab({ token, isAdmin }: { token: string; isAdmin: boolean }) {
+  const [horizon, setHorizon] = useState<'daily' | 'weekly' | 'monthly'>('daily')
+  const [rows, setRows] = useState<ModelRow[]>([])
+  const [drift, setDrift] = useState<DriftReport | null>(null)
+  const [err, setErr] = useState('')
+  const [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState(false)
+  const load = useCallback(() => {
+    setErr('')
+    getModelLeaderboard(token, horizon).then(setRows).catch(e => setErr(e instanceof Error ? e.message : 'Failed to load'))
+    getModelDrift(token, horizon).then(setDrift).catch(() => setDrift(null))
+  }, [token, horizon])
+  useEffect(() => { load() }, [load])
+
+  async function promote(r: ModelRow) {
+    const note = window.prompt(`Why promote ${r.version} to champion? (min 3 characters)`, '')
+    if (!note || note.trim().length < 3) return
+    setBusy(true); setErr(''); setMsg('')
+    try {
+      const out = await promoteModel(token, r.version_id, note.trim())
+      setMsg(`${out.version} is now the champion${out.replaced ? `; ${out.replaced} retired` : ''}.`)
+      load()
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Promotion refused')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const pct1 = (v?: number) => (v === undefined || v === null ? '—' : `${(v * 100).toFixed(1)}%`)
+  const n3 = (v?: number) => (v === undefined || v === null ? '—' : v.toFixed(3))
+  return (
+    <Panel
+      title="Model lab"
+      note="Every training run is a challenger. Only an admin can promote one, and only if it passes the gates against the champion on the same test folds. Nothing is promoted automatically. Forecasts use the champion only. Test metrics are research results, not paper trades."
+    >
+      <div className="mb-3 flex items-center gap-3 text-xs">
+        <label>Horizon
+          <select className="ml-2 rounded border px-2 py-1" value={horizon} onChange={e => setHorizon(e.target.value as typeof horizon)}>
+            <option value="daily">Next session</option>
+            <option value="weekly">5 sessions</option>
+            <option value="monthly">20 sessions</option>
+          </select>
+        </label>
+      </div>
+      {err && <p className="mb-2 text-sm text-red-600">{err}</p>}
+      {msg && <p className="mb-2 text-sm text-green-700">{msg}</p>}
+      {drift && (
+        <div className="mb-3 rounded border p-3 text-xs">
+          <div className="font-medium">Drift: <span className={drift.overall === 'OK' ? 'text-green-700' : drift.overall === 'WATCH' ? 'text-amber-700' : 'text-red-700'}>{drift.overall}</span> · champion {drift.version}</div>
+          <ul className="mt-1 space-y-0.5">
+            {drift.checks.map(c => <li key={c.kind + c.metric}>{c.kind}: {c.metric} = {c.value} · {c.status}</li>)}
+          </ul>
+          {drift.checks.length === 0 && <div className="text-gray-500">Not enough recent data to check drift.</div>}
+          <div className="mt-1 text-gray-400">{drift.note}</div>
+        </div>
+      )}
+      {rows.length === 0 && !err && <p className="text-sm text-gray-500">No models trained for this horizon yet.</p>}
+      {rows.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="text-gray-500"><tr>
+              <th className="p-1">Model</th><th className="p-1">Status</th><th className="p-1">Test rows</th><th className="p-1">Direction</th>
+              <th className="p-1">Brier (up)</th><th className="p-1">Log loss</th><th className="p-1">F1 (up)</th><th className="p-1">Calibration error</th>
+              <th className="p-1">Signal expectancy</th><th className="p-1">Top features</th><th className="p-1"></th>
+            </tr></thead>
+            <tbody>
+              {rows.map(r => {
+                const m = r.metrics
+                const gates = m.vs_champion?.promotion_gates
+                const canPromote = isAdmin && r.status === 'challenger' && !busy
+                return (
+                  <tr key={r.version_id} className={`border-t border-gray-100 align-top dark:border-gray-800 ${r.status === 'champion' ? 'bg-blue-50 dark:bg-blue-950' : ''}`}>
+                    <td className="p-1"><div className="font-medium">{r.algorithm}</div><div className="text-gray-400">{r.version}</div></td>
+                    <td className="p-1 capitalize">{r.status}{r.promoted_by && <div className="text-gray-400">by {r.promoted_by}</div>}</td>
+                    <td className="p-1">{m.test_rows ?? '—'}</td>
+                    <td className="p-1">{pct1(m.directional_accuracy)}{m.vs_champion?.directional_accuracy_delta !== undefined && m.vs_champion?.directional_accuracy_delta !== null && <div className="text-gray-400">vs champion {m.vs_champion.directional_accuracy_delta >= 0 ? '+' : ''}{(m.vs_champion.directional_accuracy_delta * 100).toFixed(1)} pts</div>}</td>
+                    <td className="p-1">{n3(m.brier_up)}</td>
+                    <td className="p-1">{n3(m.log_loss)}</td>
+                    <td className="p-1">{n3(m.f1_up)}</td>
+                    <td className="p-1">{n3(m.calibration_ece_up)}</td>
+                    <td className="p-1">{m.signal?.expectancy_pct ?? '—'}%{m.signal?.profit_factor != null && <div className="text-gray-400">PF {m.signal.profit_factor}</div>}</td>
+                    <td className="p-1">{r.top_features.slice(0, 3).map(f => f.feature).join(', ') || '—'}</td>
+                    <td className="p-1">
+                      {r.status === 'challenger' && gates && (
+                        <ul className="mb-1 text-[10px] text-gray-500">
+                          {Object.entries(gates).map(([k, ok]) => <li key={k}>{ok ? '✔' : '✖'} {k.replace(/_/g, ' ')}</li>)}
+                        </ul>
+                      )}
+                      {r.status === 'challenger' && (
+                        <button disabled={!canPromote} onClick={() => promote(r)}
+                          className="rounded bg-blue-600 px-2 py-1 text-white disabled:opacity-40">Promote</button>
+                      )}
+                      {r.status === 'challenger' && !isAdmin && <div className="text-gray-400">admin only</div>}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
         </div>
       )}
     </Panel>
@@ -532,6 +644,7 @@ export default function InsightsView() {
         {token && tab === 'regime' && <RegimeTab token={token} />}
         {token && tab === 'mtf' && <MtfTab token={token} />}
         {token && tab === 'early' && <EarlyTab token={token} />}
+        {token && tab === 'models' && <ModelsTab token={token} isAdmin={isAdmin} />}
         {token && tab === 'missed' && <MissedTab token={token} />}
         {token && tab === 'quality' && <QualityTab token={token} />}
         {token && tab === 'allocation' && <AllocationTab token={token} />}

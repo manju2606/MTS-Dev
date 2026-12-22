@@ -2331,6 +2331,10 @@ def start_scheduler() -> None:
         misfire_grace_time=120,
     )
 
+    # Agentic paper trading jobs: registered only when AGENTIC_PAPER_ENABLED is set.
+    from app.services.agentic_scheduler import register_agentic_jobs
+
+    register_agentic_jobs(_scheduler)
     _scheduler.start()
     log.info("scheduler.started")
 

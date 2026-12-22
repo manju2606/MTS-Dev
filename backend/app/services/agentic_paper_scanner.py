@@ -259,3 +259,18 @@ async def default_universe(limit: int = 50) -> list[str]:
     )
     symbols = [r["symbol"] for r in data.get("stocks", []) if r.get("series", "EQ") == "EQ"]
     return validate_universe(symbols[:MAX_UNIVERSE])
+
+
+async def zerodha_bar(symbol: str):
+    """Today's open, high and low from a connected Zerodha session. None when unavailable."""
+    from app.domain.services.agentic_paper.exits import Bar
+    from app.infra.brokers.session_store import get_market_data_broker
+
+    broker = await get_market_data_broker()
+    if broker is None:
+        return None
+    raw = await broker.get_raw_quote("NSE", symbol)
+    ohlc = raw.get("ohlc") or {}
+    if not all(ohlc.get(k) for k in ("open", "high", "low")):
+        return None
+    return Bar(open=D(str(ohlc["open"])), high=D(str(ohlc["high"])), low=D(str(ohlc["low"])))

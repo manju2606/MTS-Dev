@@ -58,13 +58,16 @@ const pctText = (v: number | null | undefined) => (v === null || v === undefined
 const signed = (v: number | null | undefined) =>
   v === null || v === undefined ? 'text-zinc-500' : v > 0 ? 'text-emerald-600 dark:text-emerald-400' : v < 0 ? 'text-red-500' : 'text-zinc-500'
 
-function Stat({ label, value, tone }: { label: string; value: string; tone?: string }) {
-  return (
-    <div className="rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900">
+function Stat({ label, value, tone, onClick }: { label: string; value: string; tone?: string; onClick?: () => void }) {
+  const cls = `rounded-xl border border-zinc-200 bg-white p-3 text-left dark:border-zinc-800 dark:bg-zinc-900 ${onClick ? 'cursor-pointer transition hover:border-indigo-400 hover:shadow-sm' : ''}`
+  const body = (
+    <>
       <p className="text-[10px] font-semibold uppercase tracking-wide text-zinc-400">{label}</p>
       <p className={`mt-1 font-mono text-base font-semibold ${tone ?? 'text-zinc-900 dark:text-zinc-50'}`}>{value}</p>
-    </div>
+      {onClick && <p className="mt-0.5 text-[10px] text-indigo-500">open details</p>}
+    </>
   )
+  return onClick ? <button type="button" onClick={onClick} className={cls}>{body}</button> : <div className={cls}>{body}</div>
 }
 
 function nodeText(n: ReactNode): string {
@@ -82,7 +85,7 @@ function sortKeyOf(s: string): number | string {
   return cleaned !== '' && !Number.isNaN(num) ? num : s.toLowerCase()
 }
 
-function Table({ head, rows, empty = 'No records yet.' }: { head: string[]; rows: ReactNode[][]; empty?: string }) {
+function Table({ head, rows, empty = 'No records yet.', tradedCol, tradedSymbols }: { head: string[]; rows: ReactNode[][]; empty?: string; tradedCol?: number; tradedSymbols?: Set<string> }) {
   const [sort, setSort] = useState<{ col: number; dir: 'asc' | 'desc' } | null>(null)
   if (rows.length === 0) return <p className="rounded-xl border border-dashed border-zinc-300 p-6 text-center text-sm text-zinc-500 dark:border-zinc-700">{empty}</p>
   const ordered = sort
@@ -93,6 +96,9 @@ function Table({ head, rows, empty = 'No records yet.' }: { head: string[]; rows
         return sort.dir === 'asc' ? c : -c
       })
     : rows
+  // Traded stocks always sit at the top; the chosen sort still orders rows within each group.
+  const isTraded = (r: ReactNode[]) => tradedCol !== undefined && !!tradedSymbols?.has(nodeText(r[tradedCol]))
+  const shown = tradedCol !== undefined ? [...ordered.filter(isTraded), ...ordered.filter(r => !isTraded(r))] : ordered
   function toggle(col: number) {
     setSort(prev => (prev?.col === col ? { col, dir: prev.dir === 'asc' ? 'desc' : 'asc' } : { col, dir: 'desc' }))
   }
@@ -112,8 +118,8 @@ function Table({ head, rows, empty = 'No records yet.' }: { head: string[]; rows
           </tr>
         </thead>
         <tbody>
-          {ordered.map((r, i) => (
-            <tr key={i} className="border-b border-zinc-50 dark:border-zinc-800/50">
+          {shown.map((r, i) => (
+            <tr key={i} className={`border-b border-zinc-50 dark:border-zinc-800/50 ${isTraded(r) ? 'bg-yellow-100 dark:bg-yellow-900/40' : ''}`}>
               {r.map((c, j) => <td key={j} className="px-3 py-2 align-top">{c}</td>)}
             </tr>
           ))}
@@ -276,18 +282,18 @@ export default function AgenticPaperView() {
             {tab === 'overview' && (
               <section className="space-y-4">
                 <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                  <Stat label="Starting capital" value={money(overview.starting_capital)} />
-                  <Stat label="Available cash" value={money(overview.available_cash)} />
-                  <Stat label="Invested" value={money(overview.invested)} />
-                  <Stat label="Portfolio value" value={money(overview.equity)} />
-                  <Stat label="Realized P&L" value={money(overview.realized_pnl)} tone={signed(overview.realized_pnl)} />
-                  <Stat label="Today" value={money(overview.daily_pnl)} tone={signed(overview.daily_pnl)} />
-                  <Stat label="This week" value={money(overview.weekly_pnl)} tone={signed(overview.weekly_pnl)} />
-                  <Stat label="Open / closed" value={`${overview.open_positions} / ${overview.closed_trades}`} />
-                  <Stat label="Win rate" value={overview.win_rate === null ? '—' : `${overview.win_rate}%`} />
-                  <Stat label="Directional accuracy" value={accuracy?.directional_accuracy == null ? '—' : `${(accuracy.directional_accuracy * 100).toFixed(1)}%`} />
-                  <Stat label="Predictions scored" value={String(accuracy?.evaluated ?? 0)} />
-                  <Stat label="Ledger" value={ledger?.reconciles ? 'Reconciled' : 'MISMATCH'} tone={ledger?.reconciles ? 'text-emerald-600' : 'text-red-500'} />
+                  <Stat label="Starting capital" value={money(overview.starting_capital)}  onClick={() => setTab('ledger')} />
+                  <Stat label="Available cash" value={money(overview.available_cash)}  onClick={() => setTab('ledger')} />
+                  <Stat label="Invested" value={money(overview.invested)}  onClick={() => setTab('positions')} />
+                  <Stat label="Portfolio value" value={money(overview.equity)}  onClick={() => setTab('positions')} />
+                  <Stat label="Realized P&L" value={money(overview.realized_pnl)} tone={signed(overview.realized_pnl)}  onClick={() => setTab('trades')} />
+                  <Stat label="Today" value={money(overview.daily_pnl)} tone={signed(overview.daily_pnl)}  onClick={() => setTab('trades')} />
+                  <Stat label="This week" value={money(overview.weekly_pnl)} tone={signed(overview.weekly_pnl)}  onClick={() => setTab('trades')} />
+                  <Stat label="Open / closed" value={`${overview.open_positions} / ${overview.closed_trades}`}  onClick={() => setTab('positions')} />
+                  <Stat label="Win rate" value={overview.win_rate === null ? '—' : `${overview.win_rate}%`}  onClick={() => setTab('trades')} />
+                  <Stat label="Directional accuracy" value={accuracy?.directional_accuracy == null ? '—' : `${(accuracy.directional_accuracy * 100).toFixed(1)}%`}  onClick={() => setTab('predictions')} />
+                  <Stat label="Predictions scored" value={String(accuracy?.evaluated ?? 0)}  onClick={() => setTab('predictions')} />
+                  <Stat label="Ledger" value={ledger?.reconciles ? 'Reconciled' : 'MISMATCH'} tone={ledger?.reconciles ? 'text-emerald-600' : 'text-red-500'}  onClick={() => setTab('ledger')} />
                 </div>
                 <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">Cumulative realized P&amp;L</h2>
                 <EquitySpark trades={trades} />
@@ -317,7 +323,8 @@ export default function AgenticPaperView() {
             )}
 
             {tab === 'predictions' && (
-              <Table head={['Time', 'Symbol', 'LTP', 'Expected price', 'Exp. return', 'Horizon', 'Decision', 'AI score', 'P(up)', 'P(down)', 'Model', 'Why']}
+              <Table tradedCol={1} tradedSymbols={new Set(orders.filter(o => o.status === 'FILLED' || o.status === 'PARTIAL').map(o => o.symbol))}
+                head={['Time', 'Symbol', 'LTP', 'Expected price', 'Exp. return', 'Horizon', 'Decision', 'AI score', 'P(up)', 'P(down)', 'Model', 'Why']}
                 rows={predictions.map(p => [
                   new Date(p.predicted_at).toLocaleString('en-IN'), p.symbol,
                   ltp[p.symbol] ? <span key="l" className="font-mono">{money(ltp[p.symbol].ltp)} <span className={`text-[10px] ${signed(ltp[p.symbol].pct_change)}`}>{pctText(ltp[p.symbol].pct_change)}</span></span> : '—',

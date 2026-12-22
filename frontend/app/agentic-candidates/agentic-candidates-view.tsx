@@ -188,13 +188,14 @@ function sortForecasts(
 }
 
 function ForecastTable({
-  rows, ltp, sort, onSort, onPick,
+  rows, ltp, sort, onSort, onPick, traded,
 }: {
   rows: ResearchPrediction[]
   ltp: Record<string, { ltp: number; pct_change: number | null }>
   sort: { key: SortKey; dir: 'asc' | 'desc' }
   onSort: (k: SortKey) => void
   onPick: (s: string) => void
+  traded?: Set<string>
 }) {
   if (rows.length === 0) return <p className="rounded-xl border border-dashed border-zinc-300 p-6 text-center text-sm text-zinc-500 dark:border-zinc-700">No forecasts yet. Run research after history is synced.</p>
   const cols: { key: SortKey; label: string }[] = [
@@ -220,7 +221,7 @@ function ForecastTable({
           {rows.map(p => {
             const live = ltp[p.symbol]
             return (
-              <tr key={p.symbol} className="border-b border-zinc-50 dark:border-zinc-800/50">
+              <tr key={p.symbol} className={`border-b border-zinc-50 dark:border-zinc-800/50 ${traded?.has(p.symbol) ? 'bg-yellow-100 dark:bg-yellow-900/40' : ''}`}>
                 <td className="px-3 py-2">
                   <button className="font-semibold text-indigo-600 hover:underline" onClick={() => onPick(p.symbol)}>{p.symbol}</button>
                 </td>
@@ -444,7 +445,9 @@ export default function CandidatesView() {
 
         <section className="space-y-3">
           <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">Price forecasts: next session, week and month</h2>
-          <ForecastTable rows={forecastRows} ltp={ltp} sort={sort} onSort={toggleSort} onPick={setSelected} />
+          <ForecastTable
+            rows={[...forecastRows.filter(p => tradedSymbols.has(p.symbol)), ...forecastRows.filter(p => !tradedSymbols.has(p.symbol))]}
+            ltp={ltp} sort={sort} onSort={toggleSort} onPick={setSelected} traded={tradedSymbols} />
           <p className="text-xs text-zinc-500">
             LTP is the live last-traded price from NSE, refreshed every minute. AI score (0–100) is a ranking aid from the
             transparent score weights, not a probability of profit. Forecasts are model estimates with an interval.

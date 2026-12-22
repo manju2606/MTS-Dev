@@ -36,25 +36,26 @@ async def _engine_active(db) -> bool:
 
 
 async def job_pre_market() -> None:
+    """Before the open: confirm NSE MCP is answering, so the session can trade on real prices."""
     if not is_trading_day(_today()):
         return
-    async with AsyncSessionLocal() as db:
-        from app.infra.brokers.session_store import get_market_data_broker
+    from app.infra.nse_mcp.client import cmmkt_client
 
-        broker = await get_market_data_broker()
-        await scanner.record_health(
-            db, "zerodha", broker is not None, "session connected" if broker else "no session"
-        )
-        await svc.log_activity(
-            db, "scheduler", "PRE_MARKET_CHECK", detail={"zerodha": broker is not None}
-        )
+    async with AsyncSessionLocal() as db:
+        try:
+            await cmmkt_client.call_tool("cm_get_data_status", {})
+            ok, detail = True, "NSE MCP answering"
+        except Exception as exc:
+            ok, detail = False, f"NSE MCP unavailable: {type(exc).__name__}"
+        await scanner.record_health(db, "nse_mcp", ok, detail)
+        await svc.log_activity(db, "scheduler", "PRE_MARKET_CHECK", detail={"nse_mcp": ok})
         await db.commit()
 
 
 async def _open_bars(db, p) -> dict[str, Bar]:
     bars: dict[str, Bar] = {}
     for pos in await svc.open_positions(db, p):
-        bar = await scanner.zerodha_bar(pos.symbol)
+        bar = await scanner.nse_bar(pos.symbol)
         if bar is not None:
             bars[pos.symbol] = bar
     return bars
@@ -97,8 +98,8 @@ async def job_btst_open() -> None:
             )
         )
         for pred in rows.scalars().all():
-            bar = await scanner.zerodha_bar(pred.symbol)
-            quote = await scanner.zerodha_quote(pred.symbol)
+            bar = await scanner.nse_bar(pred.symbol)
+            quote = await scanner.nse_quote(pred.symbol)
             if bar is None or quote is None:
                 await svc.log_activity(db, "execution", "BTST_SKIPPED_NO_DATA", pred.symbol)
                 continue

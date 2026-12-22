@@ -82,7 +82,7 @@ async def test_no_zerodha_session_places_no_orders(monkeypatch):
     async def no_session(symbol):
         return None
 
-    monkeypatch.setattr(scanner, "zerodha_quote", no_session)
+    monkeypatch.setattr(scanner, "nse_quote", no_session)
     async with Session() as db:
         p = await svc.get_or_create_portfolio(db)
         scan = await scanner.run_scan(db, ["AAA"], snapshots=[_snap("AAA")], breadth_up_pct=60.0)

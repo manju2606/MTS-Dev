@@ -58,6 +58,8 @@ class ExecutionAssumptions:
     btst_gap_tolerance_pct: Decimal = D(
         "1.5"
     )  # BTST entry skipped if the open gaps further than this
+    # NSE MCP gives no bid or ask, so paper quotes are simulated: last price +/- this half-spread.
+    simulated_half_spread_pct: Decimal = D("0.05")
 
 
 @dataclass(frozen=True)

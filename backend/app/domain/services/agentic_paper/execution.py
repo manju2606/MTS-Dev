@@ -137,3 +137,23 @@ def simulate_btst_open_fill(
 
     price = _tick(_adverse(open_price, side, config.execution.slippage_bps))
     return Fill(FillStatus.FILLED, quantity, price)
+
+
+def simulated_quote(
+    *, ltp: Decimal, volume: int | None, age_seconds: float | None, half_spread_pct: Decimal
+) -> Quote:
+    """A quote built from the last traded price, for sources that give no bid or ask.
+
+    The spread is an assumption, not a measurement: bid and ask sit half_spread_pct either side
+    of the last price. Callers must label results as simulated.
+    """
+    if ltp is None or ltp <= 0:
+        return Quote(bid=None, ask=None, ltp=None, volume_available=volume, age_seconds=age_seconds)
+    half = ltp * half_spread_pct / D("100")
+    return Quote(
+        bid=_tick(ltp - half),
+        ask=_tick(ltp + half),
+        ltp=ltp,
+        volume_available=volume,
+        age_seconds=age_seconds,
+    )

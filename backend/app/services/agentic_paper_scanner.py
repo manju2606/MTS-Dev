@@ -162,28 +162,37 @@ def _target2(idea) -> Decimal:
     return entry + 3 * risk if idea.signal == "BUY" else entry - 3 * risk
 
 
-async def zerodha_quote(symbol: str) -> Quote | None:
-    """Bid, ask and LTP from a connected Zerodha session. None when no session is available."""
-    from app.infra.brokers.session_store import get_market_data_broker
+async def nse_quote(symbol: str) -> Quote | None:
+    """Simulated executable quote from NSE MCP's last traded price. None when NSE gives no price."""
+    from app.domain.services.agentic_paper.execution import simulated_quote
+    from app.infra.nse_mcp.client import cmmkt_client
 
-    broker = await get_market_data_broker()
-    if broker is None:
+    try:
+        q = await cmmkt_client.call_tool("cm_get_stock_quote", {"symbol": symbol})
+    except Exception:
         return None
-    raw = await broker.get_raw_quote("NSE", symbol)
-    depth = raw.get("depth") or {}
-    buys = depth.get("buy") or []
-    sells = depth.get("sell") or []
-    bid = D(str(buys[0]["price"])) if buys and buys[0].get("price") else None
-    ask = D(str(sells[0]["price"])) if sells and sells[0].get("price") else None
-    ltp = D(str(raw["last_price"])) if raw.get("last_price") else None
-    volume = int(raw.get("volume") or 0)
-    ts = raw.get("timestamp")
-    age = (
-        (datetime.now(IST) - ts.astimezone(IST)).total_seconds()
-        if isinstance(ts, datetime)
-        else None
+    stock = q.get("stock") or {}
+    ltp = stock.get("lastTradedPrice")
+    if ltp is None:
+        return None
+    age = _nse_age_seconds(stock.get("latestTimestamp"))
+    return simulated_quote(
+        ltp=D(str(ltp)),
+        volume=int(stock.get("volume") or 0),
+        age_seconds=age,
+        half_spread_pct=CFG.execution.simulated_half_spread_pct,
     )
-    return Quote(bid=bid, ask=ask, ltp=ltp, volume_available=volume, age_seconds=age)
+
+
+def _nse_age_seconds(ts: str | None) -> float | None:
+    """Age of an NSE timestamp (IST, naive, 'YYYY-MM-DD HH:MM:SS'). None if unreadable."""
+    if not ts:
+        return None
+    try:
+        when = datetime.strptime(ts, "%Y-%m-%d %H:%M:%S").replace(tzinfo=IST)
+    except ValueError:
+        return None
+    return (datetime.now(IST) - when).total_seconds()
 
 
 async def record_health(
@@ -203,11 +212,9 @@ async def place_scan_entries(
             row = rows_by_symbol.get(idea.symbol)
             if row is None or row["decision"] == "WAIT" or idea.signal != row["decision"]:
                 continue
-            quote = await zerodha_quote(idea.symbol)
+            quote = await nse_quote(idea.symbol)
             if quote is None:
-                await record_health(
-                    db, "zerodha", False, "no connected session; no new paper orders"
-                )
+                await record_health(db, "nse_mcp", False, "no NSE quote; no new paper orders")
                 await svc.log_activity(db, "execution", "DATA_UNAVAILABLE", idea.symbol)
                 return results
             product = "MIS" if key == "intraday_long" else "CNC"
@@ -231,7 +238,7 @@ async def place_scan_entries(
                     cfg=cfg,
                 )
             )
-    await record_health(db, "zerodha", True, "quotes available")
+    await record_health(db, "nse_mcp", True, "quotes available")
     return results
 
 
@@ -261,16 +268,20 @@ async def default_universe(limit: int = 50) -> list[str]:
     return validate_universe(symbols[:MAX_UNIVERSE])
 
 
-async def zerodha_bar(symbol: str):
-    """Today's open, high and low from a connected Zerodha session. None when unavailable."""
+async def nse_bar(symbol: str):
+    """Today's open, high and low from NSE MCP. None when unavailable."""
     from app.domain.services.agentic_paper.exits import Bar
-    from app.infra.brokers.session_store import get_market_data_broker
+    from app.infra.nse_mcp.client import cmmkt_client
 
-    broker = await get_market_data_broker()
-    if broker is None:
+    try:
+        q = await cmmkt_client.call_tool("cm_get_stock_quote", {"symbol": symbol})
+    except Exception:
         return None
-    raw = await broker.get_raw_quote("NSE", symbol)
-    ohlc = raw.get("ohlc") or {}
-    if not all(ohlc.get(k) for k in ("open", "high", "low")):
+    stock = q.get("stock") or {}
+    if not all(stock.get(k) for k in ("openPrice", "highPrice", "lowPrice")):
         return None
-    return Bar(open=D(str(ohlc["open"])), high=D(str(ohlc["high"])), low=D(str(ohlc["low"])))
+    return Bar(
+        open=D(str(stock["openPrice"])),
+        high=D(str(stock["highPrice"])),
+        low=D(str(stock["lowPrice"])),
+    )

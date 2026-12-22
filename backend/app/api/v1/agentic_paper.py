@@ -17,7 +17,9 @@ from app.infra.db.agentic_paper_models import (
     PaperOrderORM,
     PaperTradeORM,
     RiskEventORM,
+    ScannerRunORM,
 )
+from app.services import agentic_paper_scanner as scanner
 from app.services import agentic_paper_service as svc
 
 router = APIRouter(prefix="/agentic-paper", tags=["agentic-paper"])
@@ -271,3 +273,44 @@ async def emails(
         }
         for e in rows.scalars().all()
     ]
+
+
+class ScanBody(BaseModel):
+    symbols: list[str] | None = None  # 1 to 100; omitted = top traded NSE equities
+    place_orders: bool = False
+
+
+@router.post("/scan", dependencies=[Depends(_enabled), _admin])
+async def run_scan(body: ScanBody, db: DBSession) -> dict:
+    """Score a universe and, if requested, route ideas to the paper engine. Respects pause."""
+    try:
+        symbols = body.symbols or await scanner.default_universe(50)
+        scan = await scanner.run_scan(db, symbols)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    orders: list[dict] = []
+    p = await svc.get_or_create_portfolio(db)
+    if body.place_orders and not p.paused and not p.emergency_stop:
+        orders = await scanner.place_scan_entries(db, p, scan)
+    await db.commit()
+    scan.pop("rows", None)
+    return {**scan, "orders": orders}
+
+
+@router.get("/scanner/latest", dependencies=[Depends(_enabled)])
+async def latest_scan(_: CurrentUser, db: DBSession) -> dict | None:
+    row = (
+        (await db.execute(select(ScannerRunORM).order_by(ScannerRunORM.started_at.desc()).limit(1)))
+        .scalars()
+        .first()
+    )
+    if row is None:
+        return None
+    return {
+        "run_id": str(row.id),
+        "status": row.status,
+        "universe_size": row.universe_size,
+        "started_at": row.started_at.isoformat(),
+        "summary": row.summary,
+        "error": row.error,
+    }

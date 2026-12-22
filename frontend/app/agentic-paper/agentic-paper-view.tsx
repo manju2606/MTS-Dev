@@ -254,10 +254,10 @@ export default function AgenticPaperView() {
                 <>
                   <button disabled={busy || overview.paused} onClick={() => act(() => agenticControl(token, 'pause'))}
                     className={`${pillCls} bg-zinc-700 text-white`}>Pause</button>
-                  <button disabled={busy || !overview.paused || overview.emergency_stop} onClick={() => act(() => agenticControl(token, 'resume'))}
-                    className={`${pillCls} bg-emerald-600 text-white`}>Resume</button>
+                  <button disabled={busy || (!overview.paused && !overview.emergency_stop)} onClick={() => act(() => agenticControl(token, 'start'))}
+                    className={`${pillCls} bg-emerald-600 text-white`}>Start</button>
                   <button disabled={busy || overview.emergency_stop} onClick={() => act(() => agenticControl(token, 'stop_all'))}
-                    className={`${pillCls} bg-red-600 text-white`}>Stop all</button>
+                    className={`${pillCls} bg-red-600 text-white`}>Stop</button>
                   <button disabled={busy} onClick={() => act(() => agenticScan(token))} className={`${pillCls} bg-indigo-600 text-white`}>Run scan now</button>
                   <button disabled={busy} onClick={() => act(() => agenticEvaluate(token))} className={`${pillCls} border border-zinc-200 bg-white text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200`}>Score outcomes</button>
                 </>

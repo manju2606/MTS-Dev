@@ -6927,7 +6927,7 @@ export const getAgenticRisk = (t: string) => agenticFetch<AgenticRiskEvent[]>(t,
 export const getAgenticActivity = (t: string) => agenticFetch<AgenticActivity[]>(t, '/activity')
 export const getAgenticAccuracy = (t: string) =>
   agenticFetch<{ evaluated: number; directional_accuracy: number | null; mae_return_pct: number | null }>(t, '/accuracy')
-export const agenticControl = (t: string, action: 'pause' | 'resume' | 'stop_all') =>
+export const agenticControl = (t: string, action: 'pause' | 'start' | 'stop_all') =>
   agenticFetch<{ paused: boolean; emergency_stop: boolean }>(t, '/control', {
     method: 'POST', body: JSON.stringify({ action }),
   })

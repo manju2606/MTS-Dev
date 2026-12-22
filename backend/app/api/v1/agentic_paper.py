@@ -33,7 +33,7 @@ def _enabled() -> None:
 
 
 class ControlBody(BaseModel):
-    action: Literal["pause", "resume", "stop_all"]
+    action: Literal["pause", "start", "resume", "stop_all"]
 
 
 def _money(v) -> float | None:

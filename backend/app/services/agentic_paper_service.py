@@ -537,6 +537,10 @@ async def set_control(db: AsyncSession, p: PaperPortfolioORM, action: str) -> Pa
         if p.emergency_stop:
             raise ValueError("emergency stop is active; it cannot be resumed from here")
         p.paused = False
+    elif action == "start":
+        # Explicit admin start: clears pause and emergency stop together.
+        p.paused = False
+        p.emergency_stop = False
     elif action == "stop_all":
         p.paused = True
         p.emergency_stop = True

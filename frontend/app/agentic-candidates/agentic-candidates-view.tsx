@@ -9,6 +9,7 @@ import {
   getResearchJob,
   getResearchLtp,
   getSavedCalls,
+  getAgenticOrders,
   type SavedCall,
   getResearchLatest,
   getResearchStock,
@@ -52,7 +53,7 @@ function sortKeyOf(s: string): number | string {
   return cleaned !== '' && !Number.isNaN(num) ? num : s.toLowerCase()
 }
 
-function Table({ head, rows, empty = 'No records yet.' }: { head: string[]; rows: ReactNode[][]; empty?: string }) {
+function Table({ head, rows, empty = 'No records yet.', tradedCol, tradedSymbols }: { head: string[]; rows: ReactNode[][]; empty?: string; tradedCol?: number; tradedSymbols?: Set<string> }) {
   const [sort, setSort] = useState<{ col: number; dir: 'asc' | 'desc' } | null>(null)
   if (rows.length === 0) return <p className="rounded-xl border border-dashed border-zinc-300 p-6 text-center text-sm text-zinc-500 dark:border-zinc-700">{empty}</p>
   const ordered = sort
@@ -83,7 +84,7 @@ function Table({ head, rows, empty = 'No records yet.' }: { head: string[]; rows
         </thead>
         <tbody>
           {ordered.map((r, i) => (
-            <tr key={i} className="border-b border-zinc-50 dark:border-zinc-800/50">
+            <tr key={i} className={`border-b border-zinc-50 dark:border-zinc-800/50 ${tradedCol !== undefined && tradedSymbols?.has(nodeText(r[tradedCol])) ? 'bg-yellow-100 dark:bg-yellow-900/40' : ''}`}>
               {r.map((c, j) => <td key={j} className="px-3 py-2 align-top">{c}</td>)}
             </tr>
           ))}
@@ -258,6 +259,7 @@ export default function CandidatesView() {
   const [authChecked, setAuthChecked] = useState(false)
   const [summary, setSummary] = useState<ResearchSummary>(null)
   const [calls, setCalls] = useState<SavedCall[]>([])
+  const [tradedSymbols, setTradedSymbols] = useState<Set<string>>(new Set())
   const [callFilter, setCallFilter] = useState<'ALL' | 'BUY' | 'SELL'>('ALL')
   const [tracker, setTracker] = useState<TargetTracker | null>(null)
   const [job, setJob] = useState<string>('')
@@ -270,8 +272,11 @@ export default function CandidatesView() {
   const load = useCallback(async (t: string) => {
     setErr(null)
     try {
-      const [s, tr, cl] = await Promise.all([getResearchLatest(t), getTargetTracker(t), getSavedCalls(t, 'ALL')])
+      const [s, tr, cl, ord] = await Promise.all([
+        getResearchLatest(t), getTargetTracker(t), getSavedCalls(t, 'ALL'), getAgenticOrders(t).catch(() => []),
+      ])
       setSummary(s); setTracker(tr); setCalls(cl)
+      setTradedSymbols(new Set(ord.filter(o => o.status === 'FILLED' || o.status === 'PARTIAL').map(o => o.symbol)))
       writePageCache(CACHE_KEY, { summary: s, tracker: tr })
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Failed to load research')
@@ -396,7 +401,8 @@ export default function CandidatesView() {
               num(c.risk_reward, 1),
               <span key="w" className="text-zinc-500">{c.reason}</span>,
             ])}
-            empty="No candidate passed the score, probability and trend rules. That is a valid outcome: the agent does not force trades." />
+            empty="No candidate passed the score, probability and trend rules. That is a valid outcome: the agent does not force trades."
+            tradedCol={0} tradedSymbols={tradedSymbols} />
         </section>
 
         <section className="space-y-3">
@@ -426,8 +432,9 @@ export default function CandidatesView() {
               c.target1 === null ? '—' : `₹${num(c.target1)}`,
               <span key="w" className="text-zinc-500">{c.reason}</span>,
             ])}
-            empty="No BUY or SELL calls saved yet. Calls are saved each time research or the scanner lists one." />
-          <p className="text-xs text-zinc-500">Every call keeps the time, the LTP at that moment, the expected price and the AI score. Calls are never edited.</p>
+            empty="No BUY or SELL calls saved yet. Calls are saved each time research or the scanner lists one."
+            tradedCol={1} tradedSymbols={tradedSymbols} />
+          <p className="text-xs text-zinc-500">Every call keeps the time, the LTP at that moment, the expected price and the AI score. Calls are never edited. Yellow rows are stocks the paper agent has actually traded.</p>
         </section>
 
         {selected && <StockPanel token={token} symbol={selected} pred={preds.get(selected)} live={ltp[selected]} onClose={() => setSelected(null)} />}

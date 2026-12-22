@@ -53,7 +53,7 @@ function sortKeyOf(s: string): number | string {
   return cleaned !== '' && !Number.isNaN(num) ? num : s.toLowerCase()
 }
 
-function Table({ head, rows, empty = 'No records yet.', tradedCol, tradedSymbols }: { head: string[]; rows: ReactNode[][]; empty?: string; tradedCol?: number; tradedSymbols?: Set<string> }) {
+function Table({ head, rows, empty = 'No records yet.', tradedCol, tradedSymbols, sideCol }: { head: string[]; rows: ReactNode[][]; empty?: string; tradedCol?: number; tradedSymbols?: Set<string>; sideCol?: number }) {
   const [sort, setSort] = useState<{ col: number; dir: 'asc' | 'desc' } | null>(null)
   if (rows.length === 0) return <p className="rounded-xl border border-dashed border-zinc-300 p-6 text-center text-sm text-zinc-500 dark:border-zinc-700">{empty}</p>
   const ordered = sort
@@ -65,6 +65,11 @@ function Table({ head, rows, empty = 'No records yet.', tradedCol, tradedSymbols
       })
     : rows
   // Traded stocks always sit at the top; the chosen sort still orders rows within each group.
+  const sideTint = (r: ReactNode[]) => {
+    if (sideCol === undefined) return ''
+    const side = nodeText(r[sideCol])
+    return side === 'BUY' ? 'bg-emerald-50 dark:bg-emerald-950/30' : side === 'SELL' ? 'bg-red-50 dark:bg-red-950/30' : ''
+  }
   const isTraded = (r: ReactNode[]) => tradedCol !== undefined && !!tradedSymbols?.has(nodeText(r[tradedCol]))
   const shown = tradedCol !== undefined ? [...ordered.filter(isTraded), ...ordered.filter(r => !isTraded(r))] : ordered
   function toggle(col: number) {
@@ -87,7 +92,7 @@ function Table({ head, rows, empty = 'No records yet.', tradedCol, tradedSymbols
         </thead>
         <tbody>
           {shown.map((r, i) => (
-            <tr key={i} className={`border-b border-zinc-50 dark:border-zinc-800/50 ${isTraded(r) ? 'bg-yellow-100 dark:bg-yellow-900/40' : ''}`}>
+            <tr key={i} className={`border-b border-zinc-50 dark:border-zinc-800/50 ${isTraded(r) ? 'bg-yellow-100 dark:bg-yellow-900/40' : sideTint(r)}`}>
               {r.map((c, j) => <td key={j} className="px-3 py-2 align-top">{c}</td>)}
             </tr>
           ))}
@@ -221,7 +226,7 @@ function ForecastTable({
           {rows.map(p => {
             const live = ltp[p.symbol]
             return (
-              <tr key={p.symbol} className={`border-b border-zinc-50 dark:border-zinc-800/50 ${traded?.has(p.symbol) ? 'bg-yellow-100 dark:bg-yellow-900/40' : ''}`}>
+              <tr key={p.symbol} className={`border-b border-zinc-50 dark:border-zinc-800/50 ${traded?.has(p.symbol) ? 'bg-yellow-100 dark:bg-yellow-900/40' : p.ai_side === 'BUY' ? 'bg-emerald-50 dark:bg-emerald-950/30' : p.ai_side === 'SELL' ? 'bg-red-50 dark:bg-red-950/30' : ''}`}>
                 <td className="px-3 py-2">
                   <button className="font-semibold text-indigo-600 hover:underline" onClick={() => onPick(p.symbol)}>{p.symbol}</button>
                 </td>
@@ -437,7 +442,7 @@ export default function CandidatesView() {
               <span key="w" className="text-zinc-500">{c.reason}</span>,
             ])}
             empty="No BUY or SELL calls saved yet. Calls are saved each time research or the scanner lists one."
-            tradedCol={1} tradedSymbols={tradedSymbols} />
+            sideCol={2} tradedCol={1} tradedSymbols={tradedSymbols} />
           <p className="text-xs text-zinc-500">Every call keeps the time, the LTP at that moment, the expected price and the AI score. Calls are never edited. Yellow rows are stocks the paper agent has actually traded.</p>
         </section>
 

@@ -85,7 +85,7 @@ function sortKeyOf(s: string): number | string {
   return cleaned !== '' && !Number.isNaN(num) ? num : s.toLowerCase()
 }
 
-function Table({ head, rows, empty = 'No records yet.', tradedCol, tradedSymbols }: { head: string[]; rows: ReactNode[][]; empty?: string; tradedCol?: number; tradedSymbols?: Set<string> }) {
+function Table({ head, rows, empty = 'No records yet.', tradedCol, tradedSymbols, sideCol }: { head: string[]; rows: ReactNode[][]; empty?: string; tradedCol?: number; tradedSymbols?: Set<string>; sideCol?: number }) {
   const [sort, setSort] = useState<{ col: number; dir: 'asc' | 'desc' } | null>(null)
   if (rows.length === 0) return <p className="rounded-xl border border-dashed border-zinc-300 p-6 text-center text-sm text-zinc-500 dark:border-zinc-700">{empty}</p>
   const ordered = sort
@@ -97,6 +97,11 @@ function Table({ head, rows, empty = 'No records yet.', tradedCol, tradedSymbols
       })
     : rows
   // Traded stocks always sit at the top; the chosen sort still orders rows within each group.
+  const sideTint = (r: ReactNode[]) => {
+    if (sideCol === undefined) return ''
+    const side = nodeText(r[sideCol])
+    return side === 'BUY' ? 'bg-emerald-50 dark:bg-emerald-950/30' : side === 'SELL' ? 'bg-red-50 dark:bg-red-950/30' : ''
+  }
   const isTraded = (r: ReactNode[]) => tradedCol !== undefined && !!tradedSymbols?.has(nodeText(r[tradedCol]))
   const shown = tradedCol !== undefined ? [...ordered.filter(isTraded), ...ordered.filter(r => !isTraded(r))] : ordered
   function toggle(col: number) {
@@ -119,7 +124,7 @@ function Table({ head, rows, empty = 'No records yet.', tradedCol, tradedSymbols
         </thead>
         <tbody>
           {shown.map((r, i) => (
-            <tr key={i} className={`border-b border-zinc-50 dark:border-zinc-800/50 ${isTraded(r) ? 'bg-yellow-100 dark:bg-yellow-900/40' : ''}`}>
+            <tr key={i} className={`border-b border-zinc-50 dark:border-zinc-800/50 ${isTraded(r) ? 'bg-yellow-100 dark:bg-yellow-900/40' : sideTint(r)}`}>
               {r.map((c, j) => <td key={j} className="px-3 py-2 align-top">{c}</td>)}
             </tr>
           ))}
@@ -323,7 +328,7 @@ export default function AgenticPaperView() {
             )}
 
             {tab === 'predictions' && (
-              <Table tradedCol={1} tradedSymbols={new Set(orders.filter(o => o.status === 'FILLED' || o.status === 'PARTIAL').map(o => o.symbol))}
+              <Table sideCol={6} tradedCol={1} tradedSymbols={new Set(orders.filter(o => o.status === 'FILLED' || o.status === 'PARTIAL').map(o => o.symbol))}
                 head={['Time', 'Symbol', 'LTP', 'Expected price', 'Exp. return', 'Horizon', 'Decision', 'AI score', 'P(up)', 'P(down)', 'Model', 'Why']}
                 rows={predictions.map(p => [
                   new Date(p.predicted_at).toLocaleString('en-IN'), p.symbol,

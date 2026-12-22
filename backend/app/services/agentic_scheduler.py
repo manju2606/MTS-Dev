@@ -61,6 +61,24 @@ async def _open_bars(db, p) -> dict[str, Bar]:
     return bars
 
 
+SCAN_INTERVAL = timedelta(minutes=10)
+
+
+async def _scan_due(db) -> bool:
+    """A full scan runs at most every SCAN_INTERVAL. Between scans, only exits are checked."""
+    from sqlalchemy import select
+
+    from app.infra.db.agentic_paper_models import ScannerRunORM
+
+    last = await db.scalar(
+        select(ScannerRunORM.started_at)
+        .where(ScannerRunORM.status == "OK")
+        .order_by(ScannerRunORM.started_at.desc())
+        .limit(1)
+    )
+    return last is None or (datetime.utcnow() - last) >= SCAN_INTERVAL
+
+
 async def job_market_cycle() -> None:
     """Every 5 minutes during the session: exits first, then new entries from a fresh scan."""
     if not is_trading_day(_today()):
@@ -70,7 +88,7 @@ async def job_market_cycle() -> None:
         # Exits run even when paused: protecting open positions must never be blocked.
         exits = await svc.process_exits(db, p, await _open_bars(db, p))
         entries: list[dict] = []
-        if await _engine_active(db):
+        if await _engine_active(db) and await _scan_due(db):
             symbols = await scanner.default_universe(DEFAULT_UNIVERSE_LIMIT)
             scan = await scanner.run_scan(db, symbols)
             entries = await scanner.place_scan_entries(db, p, scan)

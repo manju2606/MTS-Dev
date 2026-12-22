@@ -77,7 +77,11 @@ async def run_scan(
     db.add(run)
     await db.flush()
     try:
-        snaps = snapshots if snapshots is not None else await snapshot_for_symbols(universe)
+        snaps = (
+            snapshots
+            if snapshots is not None
+            else await snapshot_for_symbols(universe, concurrency=SCAN_CONCURRENCY)
+        )
         rows: list[dict] = []
         for snap in snaps:
             rr = _risk_reward(snap)
@@ -254,8 +258,24 @@ async def latest_predictions(
     return list(rows.scalars().all())
 
 
+_UNIVERSE_CACHE: dict[int, tuple[float, list[str]]] = {}
+UNIVERSE_TTL = 3600
+SCAN_CONCURRENCY = 4
+
+
 async def default_universe(limit: int = 50) -> list[str]:
-    """Top traded NSE equities by value, from NSE MCP, used when no custom list is supplied."""
+    """Top traded NSE equities by value, cached for an hour so scans don't re-query NSE."""
+    import time as _time
+
+    hit = _UNIVERSE_CACHE.get(limit)
+    if hit and _time.monotonic() - hit[0] < UNIVERSE_TTL:
+        return hit[1]
+    symbols = await _fetch_default_universe(limit)
+    _UNIVERSE_CACHE[limit] = (_time.monotonic(), symbols)
+    return symbols
+
+
+async def _fetch_default_universe(limit: int = 50) -> list[str]:
     from datetime import datetime as _dt
 
     from app.infra.nse_mcp.client import bhavcopy_client

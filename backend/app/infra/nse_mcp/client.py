@@ -116,8 +116,21 @@ class NseMcpClient:
         try:
             return await self._call_once(name, arguments)
         except httpx.HTTPStatusError as exc:
-            if exc.response.status_code not in (400, 404):
-                raise NseMcpError(f"{name}: HTTP {exc.response.status_code}") from exc
+            code = exc.response.status_code
+            if code in (403, 429):
+                # NSE throttles bursts of requests: back off and retry before giving up.
+                for wait in (3, 8):
+                    await asyncio.sleep(wait)
+                    try:
+                        return await self._call_once(name, arguments)
+                    except httpx.HTTPStatusError as again:
+                        if again.response.status_code not in (403, 429):
+                            raise NseMcpError(
+                                f"{name}: HTTP {again.response.status_code}"
+                            ) from again
+                raise NseMcpError(f"{name}: HTTP {code} (rate-limited after retries)") from exc
+            if code not in (400, 404):
+                raise NseMcpError(f"{name}: HTTP {code}") from exc
             self._session_id = None
             return await self._call_once(name, arguments)
         except httpx.HTTPError as exc:

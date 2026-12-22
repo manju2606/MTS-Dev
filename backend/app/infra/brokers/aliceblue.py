@@ -21,6 +21,7 @@ from uuid import UUID
 import httpx
 import structlog
 
+from app.core.execution_mode import assert_real_orders_allowed
 from app.domain.interfaces.broker import AbstractBroker
 from app.domain.models.order import LiveOrder
 
@@ -85,6 +86,7 @@ class AliceBlueBroker(AbstractBroker):
         order_type: str = "MARKET",
         price: float | None = None,
     ) -> LiveOrder:
+        assert_real_orders_allowed()  # paper-only: real orders are disabled
         # NOTE: Alice Blue identifies instruments by their own numeric
         # `instrumentId` (from their contract-master file), not by trading
         # symbol -- passing the raw symbol here will be rejected until that

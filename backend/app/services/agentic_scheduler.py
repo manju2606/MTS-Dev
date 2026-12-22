@@ -1,0 +1,418 @@
+"""Scheduled jobs for the agentic paper engine (IST). Registered only when the feature flag is on.
+
+Every job is a no-op on non-trading days and while the engine is paused or in emergency stop.
+Each job opens its own database session and records its outcome in the activity log.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime, timedelta
+from decimal import Decimal as D
+from zoneinfo import ZoneInfo
+
+import structlog
+from apscheduler.triggers.cron import CronTrigger
+
+from app.core.config import settings
+from app.domain.services.agentic_paper.calendar import is_market_hours, is_trading_day
+from app.domain.services.agentic_paper.exits import Bar
+from app.infra.db.session import AsyncSessionLocal
+from app.services import agentic_model_service as ms
+from app.services import agentic_notifications as notify
+from app.services import agentic_paper_scanner as scanner
+from app.services import agentic_paper_service as svc
+
+log = structlog.get_logger()
+IST = ZoneInfo("Asia/Kolkata")
+DEFAULT_UNIVERSE_LIMIT = 50
+
+
+def _today() -> date:
+    return datetime.now(IST).date()
+
+
+async def _engine_active(db) -> bool:
+    p = await svc.get_or_create_portfolio(db)
+    return not (p.paused or p.emergency_stop)
+
+
+async def job_pre_market() -> None:
+    """Before the open: confirm NSE MCP is answering, so the session can trade on real prices."""
+    if not is_trading_day(_today()):
+        return
+    from app.infra.nse_mcp.client import cmmkt_client
+
+    async with AsyncSessionLocal() as db:
+        try:
+            await cmmkt_client.call_tool("cm_get_data_status", {})
+            ok, detail = True, "NSE MCP answering"
+        except Exception as exc:
+            ok, detail = False, f"NSE MCP unavailable: {type(exc).__name__}"
+        await scanner.record_health(db, "nse_mcp", ok, detail)
+        await svc.log_activity(db, "scheduler", "PRE_MARKET_CHECK", detail={"nse_mcp": ok})
+        await db.commit()
+
+
+async def _open_bars(db, p) -> dict[str, Bar]:
+    bars: dict[str, Bar] = {}
+    for pos in await svc.open_positions(db, p):
+        bar = await scanner.nse_bar(pos.symbol)
+        if bar is not None:
+            bars[pos.symbol] = bar
+    return bars
+
+
+ENTRY_CUTOFF = (15, 15)  # no new entries after 15:15 IST, so nothing is opened into the close
+
+
+def _before_entry_cutoff(now: datetime) -> bool:
+    return (now.hour, now.minute) < ENTRY_CUTOFF
+
+
+async def job_exit_check() -> None:
+    """Every minute during the session: check stops and targets on open positions.
+
+    Runs even when the engine is paused, so an open position is never left unprotected.
+    """
+    if not is_market_hours(datetime.now(IST)):
+        return
+    async with AsyncSessionLocal() as db:
+        p = await svc.get_or_create_portfolio(db)
+        exits = await svc.process_exits(db, p, await _open_bars(db, p))
+        await db.commit()
+        if exits:
+            log.info("agentic_exit_check", exits=len(exits))
+
+
+async def job_scan_cycle() -> None:
+    """Every 5 minutes during the session: score the universe and place new entries.
+
+    If NSE cannot supply the top-traded list, the last successful universe is reused and the
+    failure is recorded, so a single NSE error does not stop the engine for the day.
+    """
+    now = datetime.now(IST)
+    if not is_market_hours(now) or not _before_entry_cutoff(now):
+        return
+    async with AsyncSessionLocal() as db:
+        if not await _engine_active(db):
+            return
+        p = await svc.get_or_create_portfolio(db)
+        try:
+            symbols = await scanner.default_universe(DEFAULT_UNIVERSE_LIMIT)
+            source = "nse"
+        except Exception as exc:
+            symbols = await scanner.last_good_universe(db)
+            source = "last_good"
+            await svc.log_activity(
+                db,
+                "scanner",
+                "UNIVERSE_FALLBACK",
+                None,
+                {"error": str(exc)[:200], "universe_from": "last_good" if symbols else "none"},
+            )
+            if not symbols:
+                await svc.log_activity(
+                    db, "scanner", "SCAN_SKIPPED", None, {"reason": "no universe available"}
+                )
+                await db.commit()
+                return
+        scan = await scanner.run_scan(db, symbols)
+        entries = await scanner.place_scan_entries(db, p, scan)
+        await db.commit()
+        log.info("agentic_scan_cycle", universe_source=source, entries=len(entries))
+
+
+async def job_btst_open() -> None:
+    """At the open: place the BTST entries recorded after yesterday's close, at the real open.
+
+    Stop and targets are the ATR levels set after the close, re-anchored to today's open.
+    """
+    if not is_market_hours(datetime.now(IST)):
+        return
+    from sqlalchemy import select
+
+    from app.domain.services.agentic_paper import research as rs
+    from app.infra.db.agentic_paper_models import AIPredictionORM
+    from app.services.agentic_paper_service import Candidate
+
+    async with AsyncSessionLocal() as db:
+        if not await _engine_active(db):
+            return
+        p = await svc.get_or_create_portfolio(db)
+        rows = (
+            (
+                await db.execute(
+                    select(AIPredictionORM).where(
+                        AIPredictionORM.horizon == "btst",
+                        AIPredictionORM.decision == "BUY",
+                        AIPredictionORM.target_date == datetime.now(IST).date(),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for pred in rows:
+            bar = await scanner.nse_bar(pred.symbol)
+            quote = await scanner.nse_quote(pred.symbol)
+            if bar is None or quote is None or not pred.feature_snapshot:
+                await svc.log_activity(db, "execution", "BTST_SKIPPED_NO_DATA", pred.symbol)
+                continue
+            open_px = float(bar.open)
+            levels = rs.trade_levels("BUY", open_px, float(pred.feature_snapshot["atr"]))
+            if levels is None:
+                continue
+            ref = D(str(pred.reference_price))
+            await svc.place_entry(
+                db,
+                p,
+                Candidate(
+                    symbol=pred.symbol,
+                    sector="UNKNOWN",
+                    side="BUY",
+                    product="CNC",
+                    strategy="BTST",
+                    entry=D(str(open_px)),
+                    stop_loss=D(str(levels.stop)),
+                    target1=D(str(levels.target1)),
+                    target2=D(str(levels.target2)),
+                    quote=quote,
+                    idempotency_key=f"btst:{pred.id}",
+                    prediction_id=pred.id,
+                    model_version=pred.model_version,
+                    order_type="BTST_OPEN",
+                    reference_close=ref,
+                    open_price=bar.open,
+                    entry_low=ref * D("0.99"),
+                    entry_high=ref * D("1.01"),
+                ),
+            )
+        await db.commit()
+
+
+async def job_post_market() -> None:
+    """After the close: validate the day's data, score past forecasts, record BTST candidates,
+    send the daily report."""
+    if not is_trading_day(_today()):
+        return
+    async with AsyncSessionLocal() as db:
+        p = await svc.get_or_create_portfolio(db)
+        outcomes = await ms.evaluate_outcomes(db)
+        btst = await scanner.build_btst_candidates(db)
+        await svc.log_activity(db, "scheduler", "BTST_CALLS_RECORDED", detail={"count": len(btst)})
+        await svc.log_activity(db, "scheduler", "POST_MARKET", detail=outcomes)
+        today = _today()
+        rep = await notify.performance_report(db, p.id, today, today)
+        subj, body = notify.render_report("daily", rep)
+        await notify.enqueue(
+            db,
+            category="report_daily",
+            subject=subj,
+            body_html=body,
+            dedupe_key=f"report_daily:{today}",
+        )
+        await db.commit()
+
+
+async def job_weekly_report() -> None:
+    if not is_trading_day(_today()):
+        return
+    async with AsyncSessionLocal() as db:
+        p = await svc.get_or_create_portfolio(db)
+        end = _today()
+        start = end - timedelta(days=end.weekday())
+        rep = await notify.performance_report(db, p.id, start, end)
+        subj, body = notify.render_report("weekly", rep)
+        await notify.enqueue(
+            db,
+            category="report_weekly",
+            subject=subj,
+            body_html=body,
+            dedupe_key=f"report_weekly:{end.isocalendar()[:2]}",
+        )
+        await db.commit()
+
+
+async def job_monthly_report() -> None:
+    async with AsyncSessionLocal() as db:
+        p = await svc.get_or_create_portfolio(db)
+        first_this = _today().replace(day=1)
+        end = first_this - timedelta(days=1)
+        start = end.replace(day=1)
+        rep = await notify.performance_report(db, p.id, start, end)
+        subj, body = notify.render_report("monthly", rep)
+        await notify.enqueue(
+            db,
+            category="report_monthly",
+            subject=subj,
+            body_html=body,
+            dedupe_key=f"report_monthly:{end:%Y-%m}",
+        )
+        await db.commit()
+
+
+async def job_research_nightly() -> None:
+    """After the close on trading days: refresh two months of history, retrain, and analyze."""
+    if not is_trading_day(_today()):
+        return
+    from app.services import agentic_research_service as rsvc
+
+    async with AsyncSessionLocal() as db:
+        await rsvc.start_job(db, "nightly", None, months=2)
+        await db.commit()
+
+
+async def job_flush_email() -> None:
+    async with AsyncSessionLocal() as db:
+        await notify.flush_queue(db)
+        await db.commit()
+
+
+# ── Agent registry: one entry per scheduled job, shared by the scheduler and the status page ──
+
+
+def _market_gate() -> tuple[bool, str]:
+    now = datetime.now(IST)
+    return is_market_hours(now), "outside market hours (09:15-15:30 IST, trading days)"
+
+
+def _trading_day_gate() -> tuple[bool, str]:
+    return is_trading_day(datetime.now(IST).date()), "not a trading day"
+
+
+def _always_gate() -> tuple[bool, str]:
+    return True, ""
+
+
+AGENT_JOBS: list[dict] = [
+    {
+        "id": "agentic_pre_market",
+        "label": "Pre-market check",
+        "schedule": "Mon-Fri 08:45",
+        "func": lambda: job_pre_market(),
+        "gate": _trading_day_gate,
+        "trigger": dict(day_of_week="mon-fri", hour=8, minute=45),
+    },
+    {
+        "id": "agentic_exit_check",
+        "label": "Exit and stop check",
+        "schedule": "Every minute, 09:15-15:30",
+        "func": lambda: job_exit_check(),
+        "gate": _market_gate,
+        "trigger": dict(day_of_week="mon-fri", hour="9-15", minute="*", second=20),
+    },
+    {
+        "id": "agentic_scan_cycle",
+        "label": "Scanner and entries",
+        "schedule": "Every 5 minutes, 09:15-15:15",
+        "func": lambda: job_scan_cycle(),
+        "gate": _market_gate,
+        "trigger": dict(day_of_week="mon-fri", hour="9-15", minute="*/5", second=45),
+    },
+    {
+        "id": "agentic_btst_open",
+        "label": "BTST entries at the open",
+        "schedule": "Mon-Fri 09:20",
+        "func": lambda: job_btst_open(),
+        "gate": _market_gate,
+        "trigger": dict(day_of_week="mon-fri", hour=9, minute=20),
+    },
+    {
+        "id": "agentic_post_market",
+        "label": "Post-market: BTST calls, outcomes, daily report",
+        "schedule": "Mon-Fri 15:40",
+        "func": lambda: job_post_market(),
+        "gate": _trading_day_gate,
+        "trigger": dict(day_of_week="mon-fri", hour=15, minute=40),
+    },
+    {
+        "id": "agentic_weekly_report",
+        "label": "Weekly report",
+        "schedule": "Fri 15:50",
+        "func": lambda: job_weekly_report(),
+        "gate": _trading_day_gate,
+        "trigger": dict(day_of_week="fri", hour=15, minute=50),
+    },
+    {
+        "id": "agentic_monthly_report",
+        "label": "Monthly report",
+        "schedule": "1st of month 09:00",
+        "func": lambda: job_monthly_report(),
+        "gate": _always_gate,
+        "trigger": dict(day=1, hour=9, minute=0),
+    },
+    {
+        "id": "agentic_research_nightly",
+        "label": "Nightly research refresh",
+        "schedule": "Mon-Fri 16:05",
+        "func": lambda: job_research_nightly(),
+        "gate": _trading_day_gate,
+        "trigger": dict(day_of_week="mon-fri", hour=16, minute=5),
+    },
+    {
+        "id": "agentic_email_flush",
+        "label": "Email sender",
+        "schedule": "Every 2 minutes",
+        "func": lambda: job_flush_email(),
+        "gate": _always_gate,
+        "trigger": dict(minute="*/2"),
+    },
+]
+
+
+async def _record_run(job_id: str, started: datetime, status: str, detail: str) -> None:
+    from app.infra.db.agentic_paper_models import AgentJobRunORM
+
+    async with AsyncSessionLocal() as db:
+        db.add(
+            AgentJobRunORM(
+                id=uuid.uuid4(),
+                job_id=job_id,
+                started_at=started,
+                finished_at=datetime.now(IST).replace(tzinfo=None),
+                status=status,
+                detail=detail[:500] if detail else None,
+            )
+        )
+        await db.commit()
+
+
+def _recorded(spec: dict):
+    """Wrap a job so every run leaves a row: OK, SKIPPED (with reason), or FAILED (with error)."""
+
+    async def run() -> None:
+        started = datetime.now(IST).replace(tzinfo=None)
+        ok, reason = spec["gate"]()
+        if not ok:
+            await _record_run(spec["id"], started, "SKIPPED", reason)
+            return
+        try:
+            await spec["func"]()
+            await _record_run(spec["id"], started, "OK", "ran")
+        except Exception as exc:
+            log.error("agentic_job_failed", job=spec["id"], error=str(exc)[:200])
+            await _record_run(
+                spec["id"], started, "FAILED", f"{type(exc).__name__}: {str(exc)[:300]}"
+            )
+
+    run.__name__ = spec["id"]
+    return run
+
+
+def register_agentic_jobs(scheduler) -> None:
+    """Add the agentic jobs to the existing scheduler. Does nothing unless the flag is on."""
+    if not settings.AGENTIC_PAPER_ENABLED:
+        return
+    for spec in AGENT_JOBS:
+        scheduler.add_job(
+            _recorded(spec),
+            CronTrigger(timezone="Asia/Kolkata", **spec["trigger"]),
+            id=spec["id"],
+            replace_existing=True,
+            max_instances=1,
+            # The server is shared and sometimes busy: a run due a little late still happens,
+            # and missed runs collapse into one instead of being dropped.
+            misfire_grace_time=120,
+            coalesce=True,
+        )

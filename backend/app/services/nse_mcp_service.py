@@ -300,6 +300,15 @@ async def get_dashboard_status() -> dict[str, Any]:
     return {"status": "loading"}
 
 
+async def snapshot_for_symbols(
+    symbols: list[str], concurrency: int = CONCURRENCY
+) -> list[StockSnapshot]:
+    """Public: enrich a list of symbols with NSE MCP data. Failed fields are left as None."""
+    warnings: list[str] = []
+    sem = asyncio.Semaphore(concurrency)
+    return list(await asyncio.gather(*(_enrich(s.upper(), warnings, sem) for s in symbols)))
+
+
 async def stock_detail(symbol: str) -> dict[str, Any]:
     key = f"symbol:{symbol.upper()}"
     cached = _cache_get(key)
@@ -321,3 +330,9 @@ async def stock_detail(symbol: str) -> dict[str, Any]:
     }
     _cache_put(key, payload)
     return payload
+
+
+async def market_mood_summary() -> dict[str, Any]:
+    """Public: market mood (indices, VIX, breadth, valuation) for research and dashboards."""
+    warnings: list[str] = []
+    return await _market_context(warnings, _today())

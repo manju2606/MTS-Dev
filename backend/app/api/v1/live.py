@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 
 from app.api.deps import CurrentUser, RiskDep, require_role
+from app.core.execution_mode import REAL_BROKER_BLOCK_MESSAGE
 from app.domain.models.order import LiveOrder
 from app.domain.models.user import UserRole
 from app.infra.brokers import session_store
@@ -71,6 +72,9 @@ async def place_live_order(
     sym = body.symbol.upper()
     exchange = "BSE" if sym.endswith(".BO") else "NSE"
     broker = await _get_broker(str(current_user.id))
+    if broker.name != "simulated":
+        # Real broker orders are disabled: this platform is paper trading only.
+        raise HTTPException(status_code=403, detail=REAL_BROKER_BLOCK_MESSAGE)
 
     try:
         order = await broker.place_order(

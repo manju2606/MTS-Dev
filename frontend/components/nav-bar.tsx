@@ -162,6 +162,8 @@ const NAV_GROUPS: NavGroup[] = [
     icon:  'briefcase',
     roles: ['viewer', 'trader', 'admin'],
     items: [
+      { href: '/agentic-paper',      label: 'Agentic Paper Trading', icon: 'sparkles',  desc: 'Autonomous AI paper trading · scanner, predictions, risk agent, ledger (simulated only)' },
+      { href: '/agentic-candidates', label: 'Candidates & Research', icon: 'activity', desc: 'Scores, levels, price forecasts (next session, week, month) and paper target tracker' },
       { href: '/portfolio',           label: 'Paper Trading',        icon: 'clipboard',  desc: 'P&L and analysis of paper trades' },
       { href: '/portfolio/assistant', label: 'Portfolio Assistant',  icon: 'sparkles',   desc: 'Track real holdings · AI analysis · chat' },
       { href: '/portfolio/strategy-lab', label: 'AI Strategy Lab',   icon: 'cpu',        desc: 'Auto-generate, backtest & rank hundreds of strategies' },

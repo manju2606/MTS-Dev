@@ -16,6 +16,7 @@ from uuid import UUID
 
 import structlog
 
+from app.core.execution_mode import assert_real_orders_allowed
 from app.domain.interfaces.broker import AbstractBroker
 from app.domain.models.order import LiveOrder
 
@@ -101,6 +102,7 @@ class ZerodhaBroker(AbstractBroker):
         order_type: str = "MARKET",
         price: float | None = None,
     ) -> LiveOrder:
+        assert_real_orders_allowed()  # paper-only: real orders are disabled
         loop = asyncio.get_event_loop()
         broker_order_id = await loop.run_in_executor(
             None, partial(self._place_sync, symbol, exchange, signal, quantity)

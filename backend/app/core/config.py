@@ -63,6 +63,10 @@ class Settings(BaseSettings):
 
     # Daily report recipient — defaults to SMTP_USER if unset
     REPORT_TO_EMAIL: str | None = None
+    # Agentic paper trading (simulated only). Off by default; there is no live-order path at all.
+    AGENTIC_PAPER_ENABLED: bool = False
+    AGENTIC_PAPER_NOTIFY_EMAIL: str | None = None
+    AGENTIC_PAPER_UNIVERSE_MAX: int = 100
 
     # Phase 3 — Zerodha Kite Connect
     KITE_API_KEY: str | None = None

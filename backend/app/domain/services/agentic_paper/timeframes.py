@@ -9,6 +9,7 @@ timeframe is returned with the score, so a recommendation can show what it was b
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 from app.domain.services.agentic_paper.regime import adx, atr_series, ema
 
@@ -77,6 +78,8 @@ def analyse(bars: TimeframeBars) -> dict:
         trend = "bearish"
     else:
         score, trend = 0.0, "mixed"
+    rsi = _rsi(c)
+    macd = _macd_hist(c)
     recent = c[-21:-1] if len(c) > 21 else c[:-1]
     hi20, lo20 = max(recent), min(recent)
     rel_vol = None
@@ -95,8 +98,8 @@ def analyse(bars: TimeframeBars) -> dict:
         "ema50": round(e50[-1], 4),
         "ema20_slope_pct": round(slope, 3),
         "adx14": None if adx_v is None else round(adx_v, 2),
-        "rsi14": None if _rsi(c) is None else round(_rsi(c), 2),
-        "macd_hist": None if _macd_hist(c) is None else round(_macd_hist(c), 4),
+        "rsi14": None if rsi is None else round(rsi, 2),
+        "macd_hist": None if macd is None else round(macd, 4),
         "atr14_pct": round(atr[-1] / c[-1] * 100, 3) if atr else None,
         "momentum_10_pct": round((c[-1] - c[-11]) / c[-11] * 100, 3) if len(c) > 11 else None,
         "support_20": round(lo20, 4),
@@ -110,11 +113,13 @@ def alignment(frames: dict[str, TimeframeBars], weights: dict[str, float] | None
     w_all = dict(DEFAULT_WEIGHTS if weights is None else weights)
     if abs(sum(w_all.values()) - 1.0) > 1e-6:
         raise ValueError("timeframe weights must sum to 1.0")
-    per = {
+    per: dict[str, dict[str, Any]] = {
         tf: analyse(frames[tf]) if tf in frames else {"status": "missing", "score": None}
         for tf in w_all
     }
-    usable = {tf: per[tf]["score"] for tf in w_all if per[tf].get("score") is not None}
+    usable: dict[str, float] = {
+        tf: float(per[tf]["score"]) for tf in w_all if per[tf].get("score") is not None
+    }
     used_w = sum(w_all[tf] for tf in usable)
     score = sum(w_all[tf] * s for tf, s in usable.items()) / used_w if used_w else None
     if score is None:

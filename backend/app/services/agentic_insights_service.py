@@ -140,7 +140,7 @@ async def optimizer(db: AsyncSession) -> dict[str, Any]:
         row = rows.get(key)
         applied = bool(row and row.applied)
         default = tuning.default_value(svc.CFG, key)
-        current = tuning.coerce(key, row.value["v"]) if applied else default
+        current = tuning.coerce(key, row.value["v"]) if (applied and row is not None) else default
         sug = by_key.get(key)
         settings.append(
             {
@@ -219,7 +219,7 @@ async def _risk_codes(db: AsyncSession, since: datetime, symbols: set[str]) -> d
     ).all()
     codes: dict[tuple[str, str], str] = {}
     for symbol, code, created in rows:
-        codes.setdefault((symbol, created.date().isoformat()), code)
+        codes.setdefault((str(symbol), created.date().isoformat()), str(code))
     return codes
 
 
@@ -258,7 +258,7 @@ async def missed_opportunities(db: AsyncSession, days: int = 7) -> dict[str, Any
             break
 
     codes = await _risk_codes(db, since, {p.symbol for p, _ in picked})
-    items = []
+    items: list[dict[str, Any]] = []
     for pred, outcome in picked:
         code = codes.get((pred.symbol, pred.predicted_at.date().isoformat()))
         items.append(
@@ -280,7 +280,7 @@ async def missed_opportunities(db: AsyncSession, days: int = 7) -> dict[str, Any
                 },
             }
         )
-    evaluated = [i for i in items if i["outcome"] is not None]
+    evaluated: list[dict[str, Any]] = [i for i in items if i["outcome"] is not None]
     return {
         "days": days,
         "min_score": cfg.scan_min_ai_score,

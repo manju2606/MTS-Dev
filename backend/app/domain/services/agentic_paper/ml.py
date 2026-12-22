@@ -10,6 +10,7 @@ Leakage rules:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -114,8 +115,8 @@ def walk_forward_splits(n: int, *, horizon: str, min_train: int, test_size: int)
 class TrainedBundle:
     horizon: str
     algorithm: str
-    classifier: object
-    regressor: object
+    classifier: Any
+    regressor: Any
     feature_names: list[str]
     residual_q05: float
     residual_q95: float
@@ -126,7 +127,7 @@ ALGORITHMS = ("xgboost", "lightgbm", "random_forest", "extra_trees", "logistic_r
 CLASSES = (0, 1, 2)  # 0 = down, 1 = neutral, 2 = up
 
 
-def _fit_classifier(algorithm: str, x: np.ndarray, y: np.ndarray):
+def _fit_classifier(algorithm: str, x: np.ndarray, y: np.ndarray) -> Any:
     if algorithm == "xgboost":
         from xgboost import XGBClassifier
 
@@ -177,7 +178,7 @@ def _fit_classifier(algorithm: str, x: np.ndarray, y: np.ndarray):
     return model
 
 
-def _fit_regressor(algorithm: str, x: np.ndarray, y: np.ndarray):
+def _fit_regressor(algorithm: str, x: np.ndarray, y: np.ndarray) -> Any:
     if algorithm == "xgboost":
         from xgboost import XGBRegressor
 

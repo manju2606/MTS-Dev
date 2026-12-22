@@ -8,6 +8,7 @@ can answer a status request, and no HTTP request waits for the work.
 from __future__ import annotations
 
 import asyncio
+import time
 import uuid
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -471,28 +472,36 @@ async def target_tracker(
 
 _LTP_CACHE: dict[str, tuple[float, dict]] = {}
 LTP_TTL_SECONDS = 60
+LTP_CONCURRENCY = 3  # NSE throttles bursts, so refresh a few symbols at a time
 
 
 async def live_ltp(symbols: list[str]) -> dict[str, dict]:
-    """Last traded price and day change from NSE's live quote server, cached for one minute.
+    """Last traded prices from NSE's quote server, served from cache at once.
 
-    Symbols that fail are omitted, not filled in. Outside market hours the quote is the
-    latest traded price NSE publishes.
+    Stale or missing symbols are refreshed in the background, so the request never waits on
+    NSE. A price can be a minute or two old on first load; its `as_of` says when NSE last
+    traded it. Failed quotes are omitted, never filled in.
     """
-    import time
-
-    from app.infra.nse_mcp.client import cmmkt_client
-
     now = time.monotonic()
     out: dict[str, dict] = {}
-    todo: list[str] = []
-    for s in symbols:
-        hit = _LTP_CACHE.get(s)
-        if hit and now - hit[0] < LTP_TTL_SECONDS:
-            out[s] = hit[1]
-        else:
-            todo.append(s)
-    sem = asyncio.Semaphore(8)
+    stale: list[str] = []
+    for sym in symbols:
+        hit = _LTP_CACHE.get(sym)
+        if hit:
+            out[sym] = hit[1]
+        if hit is None or now - hit[0] >= LTP_TTL_SECONDS:
+            stale.append(sym)
+    if stale:
+        task = asyncio.create_task(_refresh_ltp(stale))
+        _tasks.add(task)
+        task.add_done_callback(_tasks.discard)
+    return out
+
+
+async def _refresh_ltp(symbols: list[str]) -> None:
+    from app.infra.nse_mcp.client import cmmkt_client
+
+    sem = asyncio.Semaphore(LTP_CONCURRENCY)
 
     async def one(sym: str) -> None:
         async with sem:
@@ -502,17 +511,17 @@ async def live_ltp(symbols: list[str]) -> dict[str, dict]:
                 ltp = stock.get("lastTradedPrice")
                 if ltp is None:
                     return
-                data = {
-                    "ltp": float(ltp),
-                    "pct_change": float(stock["perChange"])
-                    if stock.get("perChange") is not None
-                    else None,
-                    "as_of": stock.get("latestTimestamp"),
-                }
-                _LTP_CACHE[sym] = (time.monotonic(), data)
-                out[sym] = data
-            except Exception as exc:  # one failed quote never breaks the table
+                _LTP_CACHE[sym] = (
+                    time.monotonic(),
+                    {
+                        "ltp": float(ltp),
+                        "pct_change": float(stock["perChange"])
+                        if stock.get("perChange") is not None
+                        else None,
+                        "as_of": stock.get("latestTimestamp"),
+                    },
+                )
+            except Exception as exc:  # one failed quote never blocks the others
                 log.warning("research_ltp_failed", symbol=sym, error=str(exc)[:120])
 
-    await asyncio.gather(*(one(s) for s in todo))
-    return out
+    await asyncio.gather(*(one(s) for s in symbols))

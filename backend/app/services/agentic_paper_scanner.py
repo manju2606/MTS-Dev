@@ -327,4 +327,23 @@ async def last_good_universe(db) -> list[str] | None:
         .first()
     )
     symbols = (row or {}).get("universe_symbols") if isinstance(row, dict) else None
-    return list(symbols) if symbols else None
+    if symbols:
+        return list(symbols)
+    # Older scans did not store their universe: fall back to the latest research run's stocks.
+    from app.infra.db.agentic_paper_models import ResearchJobORM
+
+    job = (
+        (
+            await db.execute(
+                select(ResearchJobORM.summary)
+                .where(ResearchJobORM.status == "DONE")
+                .order_by(ResearchJobORM.finished_at.desc())
+                .limit(1)
+            )
+        )
+        .scalars()
+        .first()
+    )
+    preds = (job or {}).get("predictions") if isinstance(job, dict) else None
+    symbols = [p["symbol"] for p in preds or [] if p.get("symbol")]
+    return validate_universe(symbols[:MAX_UNIVERSE]) if symbols else None

@@ -110,6 +110,9 @@ async def job_scan_cycle() -> None:
                 {"error": str(exc)[:200], "universe_from": "last_good" if symbols else "none"},
             )
             if not symbols:
+                await svc.log_activity(
+                    db, "scanner", "SCAN_SKIPPED", None, {"reason": "no universe available"}
+                )
                 await db.commit()
                 return
         scan = await scanner.run_scan(db, symbols)

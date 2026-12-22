@@ -2,7 +2,7 @@
 
 import os
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 import numpy as np
 import pandas as pd
@@ -87,7 +87,7 @@ async def test_btst_call_recorded_with_atr_levels_and_next_session():
         )
         await db.commit()
     async with Session() as db:
-        calls = await scanner.build_btst_candidates(db)
+        calls = await scanner.build_btst_candidates(db, as_of=date(2026, 12, 22))
         await db.commit()
     assert [c["symbol"] for c in calls] == ["AAA"]
     async with Session() as db:
@@ -137,6 +137,61 @@ async def test_no_btst_call_without_a_probability_forecast():
         )
         await db.commit()
     async with Session() as db:
-        calls = await scanner.build_btst_candidates(db)
+        calls = await scanner.build_btst_candidates(db, as_of=date(2026, 12, 22))
+        await db.commit()
+    assert calls == []
+
+
+async def test_forecast_from_an_earlier_day_does_not_pass_the_gate():
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "TRUNCATE ai_predictions, scanner_runs, market_daily_ohlcv RESTART IDENTITY CASCADE"
+            )
+        )
+    t = datetime(2026, 12, 22, 14, 0)
+    yesterday = datetime(2026, 12, 21, 14, 0)
+    async with Session() as db:
+        await ms.import_csv_history(db, "AAA", _csv(300))
+        db.add(
+            ScannerRunORM(
+                id=uuid.uuid4(),
+                started_at=t,
+                finished_at=t,
+                universe_size=1,
+                status="OK",
+                summary={"horizon_screens": {"btst": ["AAA"]}},
+            )
+        )
+        db.add(
+            AIPredictionORM(
+                id=uuid.uuid4(),
+                symbol="AAA",
+                horizon="daily",
+                predicted_at=yesterday,
+                reference_price=100,
+                prob_up=0.9,
+                prob_down=0.05,
+                prob_neutral=0.05,
+                ai_score=0,
+                decision="WAIT",
+                explanation="test",
+            )
+        )
+        db.add(
+            AIPredictionORM(
+                id=uuid.uuid4(),
+                symbol="AAA",
+                horizon="scan",
+                predicted_at=t,
+                reference_price=100,
+                ai_score=82,
+                decision="BUY",
+                explanation="test",
+            )
+        )
+        await db.commit()
+    async with Session() as db:
+        calls = await scanner.build_btst_candidates(db, as_of=date(2026, 12, 22))
         await db.commit()
     assert calls == []

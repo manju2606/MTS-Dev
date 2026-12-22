@@ -10,7 +10,7 @@ Data rules (never fabricated):
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -367,16 +367,16 @@ async def last_good_universe(db) -> list[str] | None:
     return validate_universe(symbols[:MAX_UNIVERSE]) if symbols else None
 
 
-async def build_btst_candidates(db, cfg: AgentConfig = CFG) -> list[dict]:
+async def build_btst_candidates(
+    db, cfg: AgentConfig = CFG, *, as_of: date | None = None
+) -> list[dict]:
     """Record tomorrow's BTST calls from the latest scan. Uses NSE data only.
 
     A stock becomes a BTST call when it is in the BTST screen (NSE rules), its latest AI score
     is at least cfg.btst_min_ai_score, and it is a long setup. Levels are ATR-based from the
-    stored NSE price history. The probability gate waits for a trained model, so it is not
-    applied here yet.
+    stored NSE price history. The probability gate needs today's daily forecast: a forecast
+    from an earlier day is not used, so a stale model output cannot approve a call.
     """
-    from datetime import date as _date
-
     from sqlalchemy import select
 
     from app.domain.services.agentic_paper import research as rs
@@ -421,7 +421,8 @@ async def build_btst_candidates(db, cfg: AgentConfig = CFG) -> list[dict]:
         .all()
     )
 
-    session = ms._nth_session_after(_date.today(), 1)
+    today = as_of or datetime.now(ZoneInfo("Asia/Kolkata")).date()
+    session = ms._nth_session_after(today, 1)
     out: list[dict] = []
     for row in scans:
         if (
@@ -430,10 +431,16 @@ async def build_btst_candidates(db, cfg: AgentConfig = CFG) -> list[dict]:
             or (row.ai_score or 0) < cfg.btst_min_ai_score
         ):
             continue
-        # Probability gate: the latest daily forecast must give at least a 65% up-move chance.
+        # Probability gate: the latest daily forecast must be from this trading day and give at
+        # least a 65% up-move chance. An older forecast is treated as no forecast.
+        day_start = datetime.combine(today, datetime.min.time())
         fc = await db.scalar(
             select(AIPredictionORM)
-            .where(AIPredictionORM.symbol == row.symbol, AIPredictionORM.horizon == "daily")
+            .where(
+                AIPredictionORM.symbol == row.symbol,
+                AIPredictionORM.horizon == "daily",
+                AIPredictionORM.predicted_at >= day_start,
+            )
             .order_by(AIPredictionORM.predicted_at.desc())
             .limit(1)
         )

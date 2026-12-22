@@ -13,7 +13,7 @@ import structlog
 from apscheduler.triggers.cron import CronTrigger
 
 from app.core.config import settings
-from app.domain.services.agentic_paper.calendar import is_trading_day
+from app.domain.services.agentic_paper.calendar import is_market_hours, is_trading_day
 from app.domain.services.agentic_paper.exits import Bar
 from app.infra.db.session import AsyncSessionLocal
 from app.services import agentic_model_service as ms
@@ -80,8 +80,12 @@ async def _scan_due(db) -> bool:
 
 
 async def job_market_cycle() -> None:
-    """Every 5 minutes during the session: exits first, then new entries from a fresh scan."""
-    if not is_trading_day(_today()):
+    """Every 5 minutes during the session: exits first, then new entries from a fresh scan.
+
+    Runs only between 09:15 and 15:30 IST on trading days, so no trade is placed or exited
+    outside the market.
+    """
+    if not is_market_hours(datetime.now(IST)):
         return
     async with AsyncSessionLocal() as db:
         p = await svc.get_or_create_portfolio(db)
@@ -98,7 +102,7 @@ async def job_market_cycle() -> None:
 
 async def job_btst_open() -> None:
     """Next session open: BTST entries that passed the probability gate yesterday."""
-    if not is_trading_day(_today()):
+    if not is_market_hours(datetime.now(IST)):
         return
     async with AsyncSessionLocal() as db:
         if not await _engine_active(db):

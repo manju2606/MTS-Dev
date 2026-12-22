@@ -25,3 +25,19 @@ NSE_HOLIDAYS = {
 
 def is_trading_day(day: date) -> bool:
     return day.weekday() < 5 and day not in NSE_HOLIDAYS
+
+
+MARKET_OPEN = (9, 15)
+MARKET_CLOSE = (15, 30)
+
+
+def is_market_hours(moment) -> bool:
+    """True only during the NSE cash session (09:15 to 15:30 IST) on a trading day.
+
+    `moment` must be an aware datetime in Asia/Kolkata. Outside this window NSE prices are the
+    last session's, so the paper engine does not place or exit trades.
+    """
+    if not is_trading_day(moment.date()):
+        return False
+    minutes = moment.hour * 60 + moment.minute
+    return MARKET_OPEN[0] * 60 + MARKET_OPEN[1] <= minutes < MARKET_CLOSE[0] * 60 + MARKET_CLOSE[1]

@@ -38,7 +38,14 @@ def _csv(n: int) -> str:
     ).to_csv(index=False)
 
 
-async def test_btst_call_recorded_with_atr_levels_and_next_session():
+async def test_btst_call_recorded_with_atr_levels_and_next_session(monkeypatch):
+    # The BTST score gate has its own test below; this one checks how a passing call is recorded.
+    from app.services import agentic_scoring_gates as gates
+
+    async def eligible(_db, _sym):
+        return {"status": "ok", "eligible": True, "score": 85.0, "factors": {"uptrend": True}}
+
+    monkeypatch.setattr(gates, "btst_gate", eligible)
     async with engine.begin() as conn:
         await conn.execute(
             text(
@@ -99,7 +106,7 @@ async def test_btst_call_recorded_with_atr_levels_and_next_session():
     snap = row.feature_snapshot
     assert snap["trade_type"] == "BTST"
     assert snap["stop_loss"] < float(row.reference_price) < snap["target1"] < snap["target2"]
-    assert row.target_date > row.predicted_at.date()
+    assert row.target_date > date(2026, 12, 22)  # the trading day the call was built for
     assert row.ai_score == 82
 
 
@@ -195,3 +202,80 @@ async def test_forecast_from_an_earlier_day_does_not_pass_the_gate():
         calls = await scanner.build_btst_candidates(db, as_of=date(2026, 12, 22))
         await db.commit()
     assert calls == []
+
+
+async def test_btst_score_gate_blocks_a_call_and_logs_why(monkeypatch):
+    from sqlalchemy import select as sa_select
+
+    from app.infra.db.agentic_paper_models import AgentActivityLogORM
+    from app.services import agentic_scoring_gates as gates
+
+    async def ineligible(_db, _sym):
+        return {"status": "ok", "eligible": False, "score": 40.0, "factors": {"uptrend": False}}
+
+    monkeypatch.setattr(gates, "btst_gate", ineligible)
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "TRUNCATE ai_predictions, scanner_runs, market_daily_ohlcv, agent_activity_logs "
+                "RESTART IDENTITY CASCADE"
+            )
+        )
+    t = datetime(2026, 12, 22, 14, 0)
+    async with Session() as db:
+        await ms.import_csv_history(db, "AAA", _csv(300))
+        db.add(
+            ScannerRunORM(
+                id=uuid.uuid4(),
+                started_at=t,
+                finished_at=t,
+                universe_size=1,
+                status="OK",
+                summary={"horizon_screens": {"btst": ["AAA"]}},
+            )
+        )
+        db.add(
+            AIPredictionORM(
+                id=uuid.uuid4(),
+                symbol="AAA",
+                horizon="daily",
+                predicted_at=t,
+                reference_price=100,
+                prob_up=0.7,
+                prob_down=0.2,
+                prob_neutral=0.1,
+                ai_score=0,
+                decision="WAIT",
+                explanation="test",
+            )
+        )
+        db.add(
+            AIPredictionORM(
+                id=uuid.uuid4(),
+                symbol="AAA",
+                horizon="scan",
+                predicted_at=t,
+                reference_price=100,
+                ai_score=82,
+                decision="BUY",
+                explanation="test",
+            )
+        )
+        await db.commit()
+    async with Session() as db:
+        calls = await scanner.build_btst_candidates(db, as_of=date(2026, 12, 22))
+        await db.commit()
+    async with Session() as db:
+        logs = (
+            (
+                await db.execute(
+                    sa_select(AgentActivityLogORM).where(
+                        AgentActivityLogORM.action == "BTST_GATE_BLOCKED"
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert calls == []
+    assert len(logs) == 1

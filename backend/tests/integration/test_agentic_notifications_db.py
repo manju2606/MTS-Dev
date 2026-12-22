@@ -173,7 +173,7 @@ async def test_performance_report_counts_only_realized_trades():
                     gross_pnl=pnl,
                     fees=0,
                     net_pnl=pnl,
-                    closed_at=datetime.utcnow(),
+                    closed_at=datetime.combine(date.today(), datetime.now().time()),
                 )
             )
         await db.flush()

@@ -6999,3 +6999,10 @@ export type SavedCall = {
 }
 export const getSavedCalls = (t: string, side: 'ALL' | 'BUY' | 'SELL') =>
   agenticFetch<SavedCall[]>(t, `/calls?side=${side}&limit=200`)
+
+export type DailySummary = {
+  date: string; scans_completed: number; eligible_for_trade: string[]; orders_placed: string[]
+  reasons: string[]; text: string
+}
+export const getDailySummary = (t: string, day?: string) =>
+  agenticFetch<DailySummary>(t, `/daily-summary${day ? `?day=${encodeURIComponent(day)}` : ''}`)

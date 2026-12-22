@@ -527,3 +527,22 @@ async def saved_calls(
             }
         )
     return out
+
+
+@router.get("/daily-summary")
+async def daily_summary(
+    _: CurrentUser,
+    db: DBSession,
+    day: str | None = Query(None, description="YYYY-MM-DD in Asia/Kolkata; default today"),
+) -> dict:
+    """What the agent did on one day: calls, eligibility, orders, and why nothing traded."""
+    from datetime import datetime as _dt
+    from zoneinfo import ZoneInfo
+
+    from app.services import agentic_daily_summary as ds
+
+    try:
+        target = _dt.fromisoformat(day).date() if day else _dt.now(ZoneInfo("Asia/Kolkata")).date()
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="day must be YYYY-MM-DD") from exc
+    return await ds.build_summary(db, target)

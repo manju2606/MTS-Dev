@@ -9,6 +9,8 @@ import {
   getResearchJob,
   getResearchLtp,
   getSavedCalls,
+  getDailySummary,
+  type DailySummary,
   getAgenticOrders,
   type SavedCall,
   getResearchLatest,
@@ -273,6 +275,8 @@ export default function CandidatesView() {
   const [authChecked, setAuthChecked] = useState(false)
   const [summary, setSummary] = useState<ResearchSummary>(null)
   const [calls, setCalls] = useState<SavedCall[]>([])
+  const [dayText, setDayText] = useState('')
+  const [daySummary, setDaySummary] = useState<DailySummary | null>(null)
   const [tradedSymbols, setTradedSymbols] = useState<Set<string>>(new Set())
   const [callFilter, setCallFilter] = useState<'ALL' | 'BUY' | 'SELL'>('ALL')
   const [tracker, setTracker] = useState<TargetTracker | null>(null)
@@ -297,6 +301,7 @@ export default function CandidatesView() {
         getResearchLatest(t), getTargetTracker(t), getSavedCalls(t, 'ALL'), getAgenticOrders(t).catch(() => []),
       ])
       setSummary(s); setTracker(tr); setCalls(cl)
+      getDailySummary(t, dayText || undefined).then(setDaySummary).catch(() => undefined)
       setTradedSymbols(new Set(ord.filter(o => o.status === 'FILLED' || o.status === 'PARTIAL').map(o => o.symbol)))
       writePageCache(CACHE_KEY, { summary: s, tracker: tr })
     } catch (e) {
@@ -425,6 +430,19 @@ export default function CandidatesView() {
             ])}
             empty="No candidate passed the score, probability and trend rules. That is a valid outcome: the agent does not force trades."
             tradedCol={0} tradedSymbols={tradedSymbols} />
+        </section>
+
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">Daily summary</h2>
+            <input type="date" value={dayText} onChange={e => { setDayText(e.target.value); getDailySummary(token, e.target.value || undefined).then(setDaySummary).catch(() => undefined) }}
+              className="ml-auto rounded-lg border border-zinc-200 bg-white px-2 py-1 text-xs dark:border-zinc-700 dark:bg-zinc-800" />
+          </div>
+          {daySummary ? (
+            <div className="rounded-xl border border-zinc-200 bg-white p-4 text-sm leading-relaxed whitespace-pre-line text-zinc-800 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200">
+              {daySummary.text}
+            </div>
+          ) : <p className="text-sm text-zinc-500">No summary for this day.</p>}
         </section>
 
         <section className="space-y-3">

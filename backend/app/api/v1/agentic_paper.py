@@ -314,3 +314,87 @@ async def latest_scan(_: CurrentUser, db: DBSession) -> dict | None:
         "summary": row.summary,
         "error": row.error,
     }
+
+
+class HorizonBody(BaseModel):
+    horizon: Literal["daily", "weekly", "monthly"]
+    symbols: list[str] = []
+
+
+class CsvHistoryBody(BaseModel):
+    symbol: str
+    csv: str
+
+
+class ZerodhaHistoryBody(BaseModel):
+    symbol: str
+
+
+@router.post("/history/csv", dependencies=[Depends(_enabled), _admin])
+async def import_history_csv(body: CsvHistoryBody, db: DBSession) -> dict:
+    from app.services import agentic_model_service as ms
+
+    try:
+        report = await ms.import_csv_history(db, body.symbol, body.csv)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await db.commit()
+    return report
+
+
+@router.post("/history/zerodha", dependencies=[Depends(_enabled), _admin])
+async def import_history_zerodha(body: ZerodhaHistoryBody, db: DBSession) -> dict:
+    from app.services import agentic_model_service as ms
+
+    try:
+        report = await ms.fetch_zerodha_history(db, body.symbol)
+    except RuntimeError as exc:
+        await db.commit()
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await db.commit()
+    return report
+
+
+@router.post("/models/train", dependencies=[Depends(_enabled), _admin])
+async def train(body: HorizonBody, db: DBSession) -> dict:
+    from app.services import agentic_model_service as ms
+
+    symbols = [s.upper() for s in body.symbols]
+    if not symbols:
+        raise HTTPException(status_code=422, detail="provide the symbols to train on")
+    try:
+        result = await ms.train_horizon(db, body.horizon, symbols)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await db.commit()
+    return result
+
+
+@router.post("/forecasts", dependencies=[Depends(_enabled), _admin])
+async def forecasts(body: HorizonBody, db: DBSession) -> dict:
+    from app.services import agentic_model_service as ms
+
+    try:
+        rows = await ms.record_forecasts(db, body.horizon, [s.upper() for s in body.symbols])
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await db.commit()
+    return {"forecasts": rows}
+
+
+@router.post("/outcomes/evaluate", dependencies=[Depends(_enabled), _admin])
+async def evaluate(db: DBSession) -> dict:
+    from app.services import agentic_model_service as ms
+
+    result = await ms.evaluate_outcomes(db)
+    await db.commit()
+    return result
+
+
+@router.get("/accuracy", dependencies=[Depends(_enabled)])
+async def accuracy(_: CurrentUser, db: DBSession) -> dict:
+    from app.services import agentic_model_service as ms
+
+    return await ms.accuracy_summary(db)

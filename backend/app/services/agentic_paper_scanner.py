@@ -29,6 +29,7 @@ from app.infra.db.agentic_paper_models import (
     ScannerRunORM,
 )
 from app.services import agentic_paper_service as svc
+from app.services import agentic_scoring_gates as gates
 from app.services.agentic_paper_service import Candidate
 from app.services.agentic_trade_alerts import alert_call
 from app.services.nse_mcp_service import snapshot_for_symbols
@@ -235,6 +236,18 @@ async def place_scan_entries(
             row = rows_by_symbol.get(idea.symbol)
             if row is None or row["decision"] == "WAIT" or idea.signal != row["decision"]:
                 continue
+            if key == "swing":
+                swing = await gates.swing_gate(db, idea.symbol)
+                blocked = gates.block_reason(swing, "Swing")
+                if blocked:
+                    await svc.log_activity(
+                        db,
+                        "scanner",
+                        "SWING_GATE_BLOCKED",
+                        idea.symbol,
+                        {"reason": blocked, "factors": swing.get("factors")},
+                    )
+                    continue
             quote = await nse_quote(idea.symbol)
             if quote is None:
                 await record_health(db, "nse_mcp", False, "no NSE quote; no new paper orders")
@@ -450,6 +463,17 @@ async def build_btst_candidates(
             or float(fc.prob_up) < float(cfg.btst_min_probability_up)
         ):
             continue
+        btst = await gates.btst_gate(db, row.symbol)
+        blocked = gates.block_reason(btst, "BTST")
+        if blocked:
+            await svc.log_activity(
+                db,
+                "scanner",
+                "BTST_GATE_BLOCKED",
+                row.symbol,
+                {"reason": blocked, "factors": btst.get("factors")},
+            )
+            continue
         hist = await ms.load_history(db, row.symbol)
         atr = rs.atr14(hist) if not hist.empty else None
         close = float(hist["close"].iloc[-1]) if not hist.empty else None
@@ -471,6 +495,8 @@ async def build_btst_candidates(
                 model_version=None,
                 feature_snapshot={
                     "trade_type": "BTST",
+                    "btst_score": btst.get("score"),
+                    "btst_factors": btst.get("factors"),
                     "atr": atr,
                     "stop_loss": levels.stop,
                     "target1": levels.target1,

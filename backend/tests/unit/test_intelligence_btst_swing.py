@@ -64,3 +64,11 @@ def test_swing_flat_stock_is_not_eligible():
     b = swing.DailyBars([x * 1.005 for x in c], [x * 0.995 for x in c], c, [1000.0] * 260)
     out = swing.swing_score(b, _series(260, 0.0, seed=6, noise=0.005))
     assert out["eligible"] is False
+
+
+def test_gate_reason_lets_eligible_through_and_names_the_block():
+    from app.services.agentic_scoring_gates import block_reason
+
+    assert block_reason({"status": "ok", "eligible": True, "score": 80}, "BTST") is None
+    assert "below" in block_reason({"status": "ok", "eligible": False, "score": 40}, "BTST")
+    assert "unavailable" in block_reason({"status": "insufficient_data"}, "Swing")

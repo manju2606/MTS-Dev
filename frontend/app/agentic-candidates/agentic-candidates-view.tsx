@@ -34,18 +34,52 @@ function Card({ label, value, sub, subCls }: { label: string; value: string; sub
   )
 }
 
-function Table({ head, rows, empty }: { head: string[]; rows: ReactNode[][]; empty: string }) {
+function nodeText(n: ReactNode): string {
+  if (n === null || n === undefined || typeof n === 'boolean') return ''
+  if (typeof n === 'string' || typeof n === 'number') return String(n)
+  if (Array.isArray(n)) return n.map(nodeText).join(' ')
+  if (typeof n === 'object' && 'props' in n) return nodeText((n as { props: { children?: ReactNode } }).props.children)
+  return ''
+}
+
+// Numbers sort by value (₹, commas, % and signs ignored); everything else sorts as text.
+function sortKeyOf(s: string): number | string {
+  const cleaned = s.replace(/[₹,%+×\s]/g, '')
+  const num = Number(cleaned)
+  return cleaned !== '' && !Number.isNaN(num) ? num : s.toLowerCase()
+}
+
+function Table({ head, rows, empty = 'No records yet.' }: { head: string[]; rows: ReactNode[][]; empty?: string }) {
+  const [sort, setSort] = useState<{ col: number; dir: 'asc' | 'desc' } | null>(null)
   if (rows.length === 0) return <p className="rounded-xl border border-dashed border-zinc-300 p-6 text-center text-sm text-zinc-500 dark:border-zinc-700">{empty}</p>
+  const ordered = sort
+    ? [...rows].sort((a, b) => {
+        const va = sortKeyOf(nodeText(a[sort.col]))
+        const vb = sortKeyOf(nodeText(b[sort.col]))
+        const c = typeof va === 'number' && typeof vb === 'number' ? va - vb : String(va).localeCompare(String(vb))
+        return sort.dir === 'asc' ? c : -c
+      })
+    : rows
+  function toggle(col: number) {
+    setSort(prev => (prev?.col === col ? { col, dir: prev.dir === 'asc' ? 'desc' : 'asc' } : { col, dir: 'desc' }))
+  }
   return (
     <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
       <table className="w-full text-xs">
         <thead>
           <tr className="border-b border-zinc-100 text-left text-[10px] uppercase tracking-wide text-zinc-400 dark:border-zinc-800">
-            {head.map(h => <th key={h} className="px-3 py-2">{h}</th>)}
+            {head.map((h, i) => (
+              <th key={h} className="px-3 py-2">
+                <button onClick={() => toggle(i)} className="flex items-center gap-1 font-semibold uppercase hover:text-zinc-700 dark:hover:text-zinc-200">
+                  {h}
+                  <span aria-hidden>{sort?.col === i ? (sort.dir === 'asc' ? '▲' : '▼') : '↕'}</span>
+                </button>
+              </th>
+            ))}
           </tr>
         </thead>
         <tbody>
-          {rows.map((r, i) => (
+          {ordered.map((r, i) => (
             <tr key={i} className="border-b border-zinc-50 dark:border-zinc-800/50">
               {r.map((c, j) => <td key={j} className="px-3 py-2 align-top">{c}</td>)}
             </tr>

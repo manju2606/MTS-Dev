@@ -1,0 +1,273 @@
+"""Agentic paper-trading API. Simulated trading only; disabled unless AGENTIC_PAPER_ENABLED."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel
+from sqlalchemy import select
+
+from app.api.deps import CurrentUser, DBSession, require_role
+from app.core.config import settings
+from app.domain.models.user import UserRole
+from app.infra.db.agentic_paper_models import (
+    AgentActivityLogORM,
+    EmailNotificationORM,
+    PaperOrderORM,
+    PaperTradeORM,
+    RiskEventORM,
+)
+from app.services import agentic_paper_service as svc
+
+router = APIRouter(prefix="/agentic-paper", tags=["agentic-paper"])
+_admin = Depends(require_role(UserRole.ADMIN))
+
+
+def _enabled() -> None:
+    if not settings.AGENTIC_PAPER_ENABLED:
+        raise HTTPException(status_code=404, detail="Agentic paper trading is not enabled")
+
+
+class ControlBody(BaseModel):
+    action: Literal["pause", "resume", "stop_all"]
+
+
+def _money(v) -> float | None:
+    return None if v is None else float(v)
+
+
+@router.get("/overview", dependencies=[Depends(_enabled)])
+async def overview(_: CurrentUser, db: DBSession) -> dict:
+    p = await svc.get_or_create_portfolio(db)
+    state = await svc.build_state(db, p, data_ok=True, quote_age_seconds=0.0)
+    opens = await svc.open_positions(db, p)
+    invested = sum((o.invested for o in opens), 0.0)
+    trades = (await db.execute(select(PaperTradeORM))).scalars().all()
+    wins = [t for t in trades if float(t.net_pnl) > 0]
+    realized = sum(float(t.net_pnl) for t in trades)
+    await db.commit()
+    return {
+        "starting_capital": _money(p.starting_capital),
+        "available_cash": _money(p.cash),
+        "invested": float(invested),
+        "equity": float(state.current_equity),
+        "peak_equity": float(state.peak_equity),
+        "realized_pnl": realized,
+        "daily_pnl": float(state.daily_realized_pnl),
+        "weekly_pnl": float(state.weekly_realized_pnl),
+        "open_positions": len(opens),
+        "closed_trades": len(trades),
+        "win_rate": round(len(wins) / len(trades) * 100, 2) if trades else None,
+        "paused": p.paused,
+        "emergency_stop": p.emergency_stop,
+        "mode": "PAPER - SIMULATED - NO REAL MONEY",
+    }
+
+
+@router.post("/control", dependencies=[Depends(_enabled), _admin])
+async def control(body: ControlBody, db: DBSession) -> dict:
+    p = await svc.get_or_create_portfolio(db)
+    try:
+        p = await svc.set_control(db, p, body.action)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await db.commit()
+    return {"paused": p.paused, "emergency_stop": p.emergency_stop}
+
+
+@router.get("/positions", dependencies=[Depends(_enabled)])
+async def positions(_: CurrentUser, db: DBSession) -> list[dict]:
+    p = await svc.get_or_create_portfolio(db)
+    rows = await svc.open_positions(db, p)
+    await db.commit()
+    return [
+        {
+            "symbol": r.symbol,
+            "sector": r.sector,
+            "side": r.side,
+            "strategy": r.strategy,
+            "quantity": r.quantity,
+            "avg_entry": _money(r.avg_entry),
+            "stop_loss": _money(r.stop_loss),
+            "target1": _money(r.target1),
+            "target2": _money(r.target2),
+            "target1_hit": r.target1_hit,
+            "invested": _money(r.invested),
+            "opened_at": r.opened_at.isoformat(),
+        }
+        for r in rows
+    ]
+
+
+@router.get("/trades", dependencies=[Depends(_enabled)])
+async def trades(
+    _: CurrentUser, db: DBSession, limit: int = Query(200, ge=1, le=1000)
+) -> list[dict]:
+    p = await svc.get_or_create_portfolio(db)
+    rows = await db.execute(
+        select(PaperTradeORM)
+        .where(PaperTradeORM.portfolio_id == p.id)
+        .order_by(PaperTradeORM.closed_at.desc())
+        .limit(limit)
+    )
+    await db.commit()
+    return [
+        {
+            "symbol": t.symbol,
+            "strategy": t.strategy,
+            "quantity": t.quantity,
+            "entry_price": _money(t.entry_price),
+            "exit_price": _money(t.exit_price),
+            "exit_reason": t.exit_reason,
+            "gross_pnl": _money(t.gross_pnl),
+            "fees": _money(t.fees),
+            "net_pnl": _money(t.net_pnl),
+            "closed_at": t.closed_at.isoformat(),
+        }
+        for t in rows.scalars().all()
+    ]
+
+
+@router.get("/orders", dependencies=[Depends(_enabled)])
+async def orders(
+    _: CurrentUser, db: DBSession, limit: int = Query(200, ge=1, le=1000)
+) -> list[dict]:
+    p = await svc.get_or_create_portfolio(db)
+    rows = await db.execute(
+        select(PaperOrderORM)
+        .where(PaperOrderORM.portfolio_id == p.id)
+        .order_by(PaperOrderORM.created_at.desc())
+        .limit(limit)
+    )
+    await db.commit()
+    return [
+        {
+            "id": str(o.id),
+            "symbol": o.symbol,
+            "side": o.side,
+            "product": o.product,
+            "order_type": o.order_type,
+            "strategy": o.strategy,
+            "status": o.status,
+            "requested_quantity": o.requested_quantity,
+            "filled_quantity": o.filled_quantity,
+            "requested_price": _money(o.requested_price),
+            "executed_price": _money(o.executed_price),
+            "fees": _money(o.fees),
+            "reason": o.reason,
+            "created_at": o.created_at.isoformat(),
+        }
+        for o in rows.scalars().all()
+    ]
+
+
+@router.get("/ledger", dependencies=[Depends(_enabled)])
+async def ledger(_: CurrentUser, db: DBSession) -> dict:
+    from app.infra.db.agentic_paper_models import PaperTransactionORM
+
+    p = await svc.get_or_create_portfolio(db)
+    rows = await db.execute(
+        select(PaperTransactionORM)
+        .where(PaperTransactionORM.portfolio_id == p.id)
+        .order_by(PaperTransactionORM.created_at.desc())
+        .limit(500)
+    )
+    issues = await svc.reconcile_portfolio(db, p)
+    await db.commit()
+    return {
+        "reconciles": not issues,
+        "issues": issues,
+        "entries": [
+            {
+                "kind": t.kind,
+                "symbol": t.symbol,
+                "quantity": t.quantity,
+                "cash_delta": _money(t.cash_delta),
+                "ref": t.ref,
+                "created_at": t.created_at.isoformat(),
+            }
+            for t in rows.scalars().all()
+        ],
+    }
+
+
+@router.get("/predictions", dependencies=[Depends(_enabled)])
+async def predictions(_: CurrentUser, db: DBSession, symbol: str | None = None) -> list[dict]:
+    rows = await svc.predictions_for(db, symbol.upper() if symbol else None)
+    return [
+        {
+            "id": str(r.id),
+            "symbol": r.symbol,
+            "horizon": r.horizon,
+            "predicted_at": r.predicted_at.isoformat(),
+            "reference_price": _money(r.reference_price),
+            "predicted_price": _money(r.predicted_price),
+            "expected_return_pct": _money(r.expected_return_pct),
+            "prob_up": _money(r.prob_up),
+            "prob_down": _money(r.prob_down),
+            "ai_score": r.ai_score,
+            "decision": r.decision,
+            "model_version": r.model_version,
+            "explanation": r.explanation,
+        }
+        for r in rows
+    ]
+
+
+@router.get("/activity", dependencies=[Depends(_enabled)])
+async def activity(
+    _: CurrentUser, db: DBSession, limit: int = Query(200, ge=1, le=1000)
+) -> list[dict]:
+    rows = await db.execute(
+        select(AgentActivityLogORM).order_by(AgentActivityLogORM.created_at.desc()).limit(limit)
+    )
+    return [
+        {
+            "agent": a.agent,
+            "action": a.action,
+            "symbol": a.symbol,
+            "detail": a.detail,
+            "created_at": a.created_at.isoformat(),
+        }
+        for a in rows.scalars().all()
+    ]
+
+
+@router.get("/risk-events", dependencies=[Depends(_enabled)])
+async def risk_events(
+    _: CurrentUser, db: DBSession, limit: int = Query(200, ge=1, le=1000)
+) -> list[dict]:
+    rows = await db.execute(
+        select(RiskEventORM).order_by(RiskEventORM.created_at.desc()).limit(limit)
+    )
+    return [
+        {
+            "code": r.code,
+            "symbol": r.symbol,
+            "message": r.message,
+            "created_at": r.created_at.isoformat(),
+        }
+        for r in rows.scalars().all()
+    ]
+
+
+@router.get("/emails", dependencies=[Depends(_enabled)])
+async def emails(
+    _: CurrentUser, db: DBSession, limit: int = Query(100, ge=1, le=500)
+) -> list[dict]:
+    rows = await db.execute(
+        select(EmailNotificationORM).order_by(EmailNotificationORM.created_at.desc()).limit(limit)
+    )
+    return [
+        {
+            "category": e.category,
+            "subject": e.subject,
+            "status": e.status,
+            "attempts": e.attempts,
+            "last_error": e.last_error,
+            "created_at": e.created_at.isoformat(),
+            "sent_at": e.sent_at.isoformat() if e.sent_at else None,
+        }
+        for e in rows.scalars().all()
+    ]

@@ -7078,3 +7078,14 @@ export type MtfAnalysis = {
 }
 export const getMultiTimeframe = (t: string, symbol: string) =>
   agenticFetch<MtfAnalysis>(t, `/mtf/${encodeURIComponent(symbol)}`)
+
+// Early opportunity radar: a watch item from daily bars. It never authorizes a trade.
+export type EarlyOpportunity = {
+  symbol: string; status: 'ok' | 'insufficient_data'; direction?: 'bullish' | 'bearish' | 'none'; score: number | null
+  signals?: Record<string, boolean>
+  evidence?: { atr_vs_60d_median: number | null; volume_ratio_3d_vs_20d: number | null; return_5d_pct: number
+    return_10d_pct: number; return_20d_pct: number; relative_strength: Record<string, number> | null }
+  entry_confirmation?: string; invalidation?: string; authorizes_trade: false; note: string; source: string; as_of: string
+}
+export const getEarlyOpportunity = (t: string, symbol: string) =>
+  agenticFetch<EarlyOpportunity>(t, `/early/${encodeURIComponent(symbol)}`)

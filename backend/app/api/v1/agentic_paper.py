@@ -666,3 +666,11 @@ async def multi_timeframe(symbol: str) -> dict:
     if not symbol.replace("-", "").replace("&", "").isalnum():
         raise HTTPException(status_code=422, detail="invalid symbol")
     return await mtf.analyse_symbol(symbol)
+
+
+@router.get("/early/{symbol}")
+async def early_opportunity(symbol: str) -> dict:
+    """Early setup radar for one stock. A watch item only: it never authorizes a trade."""
+    if not symbol.replace("-", "").replace("&", "").isalnum():
+        raise HTTPException(status_code=422, detail="invalid symbol")
+    return await mtf.analyse_early(symbol)

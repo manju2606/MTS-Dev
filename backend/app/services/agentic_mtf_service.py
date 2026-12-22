@@ -77,3 +77,24 @@ async def analyse_symbol(symbol: str) -> dict[str, Any]:
     out["source"] = "yfinance bars (closed candles only); observed market data, not a forecast"
     out["as_of"] = datetime.now(IST).isoformat(timespec="minutes")
     return out
+
+
+def _daily_sync(symbol: str) -> tuple[T.TimeframeBars, list[float]]:
+    import yfinance as yf
+
+    df = yf.Ticker(f"{symbol}.NS").history(period="2y", interval="1d", auto_adjust=False)
+    nifty = yf.Ticker("^NSEI").history(period="2y", interval="1d", auto_adjust=False)
+    return _to_bars(df), [float(v) for v in nifty["Close"]]
+
+
+async def analyse_early(symbol: str) -> dict[str, Any]:
+    from app.domain.services.agentic_paper import early
+
+    symbol = symbol.upper().replace(".NS", "")
+    bars, nifty_closes = await asyncio.to_thread(_daily_sync, symbol)
+    b = early.Bars(bars.highs, bars.lows, bars.closes, bars.volumes)
+    out = early.analyse(b, nifty_closes)
+    out["symbol"] = symbol
+    out["source"] = "yfinance daily bars; observed market data, not a forecast"
+    out["as_of"] = datetime.now(IST).isoformat(timespec="minutes")
+    return out

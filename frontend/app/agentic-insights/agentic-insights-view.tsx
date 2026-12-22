@@ -12,6 +12,8 @@ import {
   getRegimeCurrent,
   getRegimeHistory,
   getMultiTimeframe,
+  getEarlyOpportunity,
+  type EarlyOpportunity,
   type MtfAnalysis,
   type Regime,
   setInsightsSetting,
@@ -21,10 +23,11 @@ import {
   type Optimizer,
 } from '@/lib/api'
 
-type Tab = 'regime' | 'mtf' | 'missed' | 'quality' | 'allocation' | 'optimizer'
+type Tab = 'regime' | 'mtf' | 'early' | 'missed' | 'quality' | 'allocation' | 'optimizer'
 const TABS: { id: Tab; label: string }[] = [
   { id: 'regime', label: 'Market regime' },
   { id: 'mtf', label: 'Multi-timeframe' },
+  { id: 'early', label: 'Early radar' },
   { id: 'missed', label: 'Missed opportunities' },
   { id: 'quality', label: 'Decision quality' },
   { id: 'allocation', label: 'Capital allocation' },
@@ -173,6 +176,68 @@ function MtfTab({ token }: { token: string }) {
               })}
             </tbody>
           </table>
+          <p className="text-gray-400">{data.source} · as of {data.as_of} IST</p>
+        </div>
+      )}
+    </Panel>
+  )
+}
+
+const SIGNAL_LABEL: Record<string, string> = {
+  compression: 'Volatility compression', volume_expansion: 'Volume expansion', acceleration: 'Momentum acceleration',
+  relative_strength: 'Relative strength vs Nifty', breakout_prep: 'Breakout preparation',
+}
+
+function EarlyTab({ token }: { token: string }) {
+  const [symbol, setSymbol] = useState('RELIANCE')
+  const [data, setData] = useState<EarlyOpportunity | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const run = useCallback(() => {
+    if (!symbol.trim()) return
+    setBusy(true); setErr('')
+    getEarlyOpportunity(token, symbol.trim())
+      .then(setData)
+      .catch(e => { setErr(e instanceof Error ? e.message : 'Failed to analyse'); setData(null) })
+      .finally(() => setBusy(false))
+  }, [token, symbol])
+  useEffect(() => { run() }, [run])
+  return (
+    <Panel
+      title="Early opportunity radar"
+      note="Setups that may be forming on daily bars. A watch item only: it does not authorize a trade. A trade needs the confirmation condition on a closed candle and the normal risk checks."
+    >
+      <form className="mb-3 flex items-center gap-2 text-xs" onSubmit={e => { e.preventDefault(); run() }}>
+        <input value={symbol} onChange={e => setSymbol(e.target.value.toUpperCase())}
+          className="w-40 rounded border px-2 py-1" placeholder="NSE symbol" />
+        <button type="submit" disabled={busy} className="rounded bg-blue-600 px-3 py-1 text-white disabled:opacity-50">
+          {busy ? 'Scanning…' : 'Scan'}
+        </button>
+      </form>
+      {err && <p className="text-sm text-red-600">{err}</p>}
+      {data && data.status !== 'ok' && <p className="text-sm text-gray-500">Not enough daily history to score this stock.</p>}
+      {data && data.status === 'ok' && (
+        <div className="space-y-3 text-xs">
+          <div className="flex flex-wrap items-baseline gap-4">
+            <div className="text-base font-semibold capitalize">{data.direction} setup</div>
+            <div>Early score <b>{data.score}</b> / 100</div>
+            <div className="rounded bg-amber-100 px-2 py-0.5 text-amber-800">Watch only · not a trade signal</div>
+          </div>
+          <ul className="space-y-1">
+            {Object.entries(SIGNAL_LABEL).map(([k, label]) => (
+              <li key={k}><span className={data.signals?.[k] ? 'text-green-700' : 'text-gray-400'}>{data.signals?.[k] ? '✔' : '✖'}</span> {label}</li>
+            ))}
+          </ul>
+          <div className="text-gray-600">
+            <div>Entry confirmation: {data.entry_confirmation}</div>
+            <div>Invalidation: {data.invalidation}</div>
+          </div>
+          {data.evidence && (
+            <div className="text-gray-500">
+              ATR vs 60-day median {num(data.evidence.atr_vs_60d_median, 2)} · 3-day volume vs 20-day {num(data.evidence.volume_ratio_3d_vs_20d, 2)}x ·
+              5d {num(data.evidence.return_5d_pct, 2)}% · 10d {num(data.evidence.return_10d_pct, 2)}% · 20d {num(data.evidence.return_20d_pct, 2)}%
+            </div>
+          )}
           <p className="text-gray-400">{data.source} · as of {data.as_of} IST</p>
         </div>
       )}
@@ -466,6 +531,7 @@ export default function InsightsView() {
         </nav>
         {token && tab === 'regime' && <RegimeTab token={token} />}
         {token && tab === 'mtf' && <MtfTab token={token} />}
+        {token && tab === 'early' && <EarlyTab token={token} />}
         {token && tab === 'missed' && <MissedTab token={token} />}
         {token && tab === 'quality' && <QualityTab token={token} />}
         {token && tab === 'allocation' && <AllocationTab token={token} />}

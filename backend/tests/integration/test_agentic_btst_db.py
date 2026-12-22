@@ -62,6 +62,21 @@ async def test_btst_call_recorded_with_atr_levels_and_next_session():
             AIPredictionORM(
                 id=uuid.uuid4(),
                 symbol="AAA",
+                horizon="daily",
+                predicted_at=t,
+                reference_price=100,
+                prob_up=0.7,
+                prob_down=0.2,
+                prob_neutral=0.1,
+                ai_score=0,
+                decision="WAIT",
+                explanation="test",
+            )
+        )
+        db.add(
+            AIPredictionORM(
+                id=uuid.uuid4(),
+                symbol="AAA",
                 horizon="scan",
                 predicted_at=t,
                 reference_price=100,
@@ -86,3 +101,42 @@ async def test_btst_call_recorded_with_atr_levels_and_next_session():
     assert snap["stop_loss"] < float(row.reference_price) < snap["target1"] < snap["target2"]
     assert row.target_date > row.predicted_at.date()
     assert row.ai_score == 82
+
+
+async def test_no_btst_call_without_a_probability_forecast():
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "TRUNCATE ai_predictions, scanner_runs, market_daily_ohlcv RESTART IDENTITY CASCADE"
+            )
+        )
+    t = datetime(2026, 12, 22, 14, 0)
+    async with Session() as db:
+        await ms.import_csv_history(db, "AAA", _csv(300))
+        db.add(
+            ScannerRunORM(
+                id=uuid.uuid4(),
+                started_at=t,
+                finished_at=t,
+                universe_size=1,
+                status="OK",
+                summary={"horizon_screens": {"btst": ["AAA"]}},
+            )
+        )
+        db.add(
+            AIPredictionORM(
+                id=uuid.uuid4(),
+                symbol="AAA",
+                horizon="scan",
+                predicted_at=t,
+                reference_price=100,
+                ai_score=82,
+                decision="BUY",
+                explanation="test",
+            )
+        )
+        await db.commit()
+    async with Session() as db:
+        calls = await scanner.build_btst_candidates(db)
+        await db.commit()
+    assert calls == []

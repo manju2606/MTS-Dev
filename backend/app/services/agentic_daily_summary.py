@@ -146,7 +146,11 @@ async def build_summary(db: AsyncSession, day: date) -> dict:
         return "not in the swing or intraday screen, so the engine does not trade it"
 
     def sell_reason(c: AIPredictionORM) -> str:
-        return "SELL calls are recorded, but the engine has no short-entry path yet"
+        if c.symbol in order_symbols:
+            return "traded"
+        if c.symbol in screens.get("intraday_short", set()):
+            return "eligible (intraday short screen)"
+        return "not in the intraday short screen, so the engine does not trade it"
 
     buy_rows = [
         {
@@ -198,9 +202,10 @@ async def build_summary(db: AsyncSession, day: date) -> dict:
         )
     if buys and not order_symbols:
         reasons.append("No BUY call was placed as an order.")
-    if sells:
+    untradeable_sells = [r for r in sell_rows if not r["reason"].startswith(("eligible", "traded"))]
+    if untradeable_sells:
         reasons.append(
-            f"{len(sells)} SELL call(s) cannot be traded: there is no short-entry path yet."
+            f"{len(untradeable_sells)} SELL call(s) are not in the intraday short screen."
         )
     risk_counts: dict[str, int] = {}
     for r in risks:

@@ -38,7 +38,13 @@ IST = ZoneInfo("Asia/Kolkata")
 D = Decimal
 CFG = AgentConfig()
 MAX_UNIVERSE = 100
-STRATEGY_BY_HORIZON = {"intraday_long": "INTRADAY", "btst": "BTST", "swing": "SWING"}
+# Same-day shorts only: cash-market shorts cannot be held overnight, so no overnight short here.
+STRATEGY_BY_HORIZON = {
+    "intraday_long": "INTRADAY",
+    "intraday_short": "INTRADAY",
+    "btst": "BTST",
+    "swing": "SWING",
+}
 
 
 def validate_universe(symbols: list[str]) -> list[str]:
@@ -224,7 +230,7 @@ async def place_scan_entries(
     """Route BUY/SELL intraday and swing ideas to the paper engine. Stops when data is missing."""
     results: list[dict] = []
     rows_by_symbol = {r["symbol"]: r for r in scan["rows"]}
-    for key in ("intraday_long", "swing"):
+    for key in ("intraday_long", "intraday_short", "swing"):
         for idea in screen([r["snap"] for r in scan["rows"]], key, limit=5):
             row = rows_by_symbol.get(idea.symbol)
             if row is None or row["decision"] == "WAIT" or idea.signal != row["decision"]:
@@ -234,7 +240,7 @@ async def place_scan_entries(
                 await record_health(db, "nse_mcp", False, "no NSE quote; no new paper orders")
                 await svc.log_activity(db, "execution", "DATA_UNAVAILABLE", idea.symbol)
                 return results
-            product = "MIS" if key == "intraday_long" else "CNC"
+            product = "MIS" if key.startswith("intraday") else "CNC"
             results.append(
                 await svc.place_entry(
                     db,
@@ -424,6 +430,19 @@ async def build_btst_candidates(db, cfg: AgentConfig = CFG) -> list[dict]:
             or (row.ai_score or 0) < cfg.btst_min_ai_score
         ):
             continue
+        # Probability gate: the latest daily model forecast must put the up-move chance at 65% or more.
+        fc = await db.scalar(
+            select(AIPredictionORM)
+            .where(AIPredictionORM.symbol == row.symbol, AIPredictionORM.horizon == "daily")
+            .order_by(AIPredictionORM.predicted_at.desc())
+            .limit(1)
+        )
+        if (
+            fc is None
+            or fc.prob_up is None
+            or float(fc.prob_up) < float(cfg.btst_min_probability_up)
+        ):
+            continue
         hist = await ms.load_history(db, row.symbol)
         atr = rs.atr14(hist) if not hist.empty else None
         close = float(hist["close"].iloc[-1]) if not hist.empty else None
@@ -452,6 +471,7 @@ async def build_btst_candidates(db, cfg: AgentConfig = CFG) -> list[dict]:
                 },
                 explanation=(
                     f"BTST call for {session}: in the BTST screen, AI score {row.ai_score}, "
+                    f"P(up) {float(fc.prob_up):.2f}, "
                     f"ATR-based stop {levels.stop}, target 1 {levels.target1}."
                 ),
             )

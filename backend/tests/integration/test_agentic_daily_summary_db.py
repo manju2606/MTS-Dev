@@ -68,5 +68,5 @@ async def test_summary_lists_calls_eligibility_and_reasons():
     assert "not in the swing" in buys["BELRISE"]["reason"]
     assert out["eligible_for_trade"] == ["HAL"]
     assert [s["symbol"] for s in out["sell_calls"]] == ["ADANIENT"]
-    assert "cannot be traded" in " ".join(out["reasons"])
+    assert "not in the intraday short screen" in " ".join(out["reasons"])
     assert "Summary for 22 Dec 2026" in out["text"]

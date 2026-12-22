@@ -40,6 +40,24 @@ def _money(v) -> float | None:
     return None if v is None else float(v)
 
 
+def _trading_window() -> dict:
+    """OPEN during the NSE session on trading days, otherwise CLOSED with the next opening time."""
+    from datetime import datetime as _dt
+    from zoneinfo import ZoneInfo
+
+    from app.domain.services.agentic_paper.calendar import is_market_hours, next_market_open
+
+    ist = ZoneInfo("Asia/Kolkata")
+    now = _dt.now(ist)
+    open_now = is_market_hours(now)
+    return {
+        "status": "OPEN" if open_now else "CLOSED",
+        "now": now.isoformat(timespec="seconds"),
+        "next_open": None if open_now else next_market_open(now).isoformat(timespec="minutes"),
+        "session": "09:15-15:30 IST, Mon-Fri, NSE holidays excluded",
+    }
+
+
 @router.get("/overview", dependencies=[Depends(_enabled)])
 async def overview(_: CurrentUser, db: DBSession) -> dict:
     p = await svc.get_or_create_portfolio(db)
@@ -65,6 +83,7 @@ async def overview(_: CurrentUser, db: DBSession) -> dict:
         "paused": p.paused,
         "emergency_stop": p.emergency_stop,
         "mode": "PAPER - SIMULATED - NO REAL MONEY",
+        "trading_window": _trading_window(),
     }
 
 

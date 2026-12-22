@@ -41,3 +41,18 @@ def is_market_hours(moment) -> bool:
         return False
     minutes = moment.hour * 60 + moment.minute
     return MARKET_OPEN[0] * 60 + MARKET_OPEN[1] <= minutes < MARKET_CLOSE[0] * 60 + MARKET_CLOSE[1]
+
+
+def next_market_open(moment):
+    """The next 09:15 IST session start at or after `moment` (aware datetime, Asia/Kolkata)."""
+    from datetime import datetime, timedelta
+
+    candidate = moment.replace(hour=MARKET_OPEN[0], minute=MARKET_OPEN[1], second=0, microsecond=0)
+    if candidate <= moment or not is_trading_day(candidate.date()):
+        candidate = candidate + timedelta(days=1)
+        for _ in range(14):
+            if is_trading_day(candidate.date()):
+                break
+            candidate = candidate + timedelta(days=1)
+    assert isinstance(candidate, datetime)
+    return candidate

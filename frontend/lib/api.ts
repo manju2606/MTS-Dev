@@ -6875,6 +6875,7 @@ export type AgenticOverview = {
   peak_equity: number; realized_pnl: number; daily_pnl: number; weekly_pnl: number
   open_positions: number; closed_trades: number; win_rate: number | null
   paused: boolean; emergency_stop: boolean; mode: string
+  trading_window?: { status: 'OPEN' | 'CLOSED'; now: string; next_open: string | null; session: string }
 }
 export type AgenticPosition = {
   symbol: string; sector: string; side: string; strategy: string; quantity: number

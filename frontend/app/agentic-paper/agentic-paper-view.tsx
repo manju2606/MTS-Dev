@@ -13,6 +13,10 @@ import {
   getAgenticActivity,
   getAgenticAccuracy,
   getAgenticEmails,
+  getDailySummary,
+  getSavedCalls,
+  type DailySummary,
+  type SavedCall,
   getAgenticLedger,
   getAgenticOrders,
   getAgenticOverview,
@@ -43,13 +47,13 @@ type CachedAgentic = {
   risk: AgenticRiskEvent[]; emails: AgenticEmail[]; accuracy: { evaluated: number; directional_accuracy: number | null; mae_return_pct: number | null } | null
 }
 
-type Tab = 'overview' | 'scanner' | 'predictions' | 'positions' | 'trades' | 'orders' | 'ledger' | 'activity' | 'risk' | 'emails'
+type Tab = 'overview' | 'scanner' | 'predictions' | 'positions' | 'trades' | 'orders' | 'ledger' | 'activity' | 'risk' | 'emails' | 'history'
 const TABS: { key: Tab; label: string }[] = [
   { key: 'overview', label: 'Overview' }, { key: 'scanner', label: 'AI Scanner' },
   { key: 'predictions', label: 'Predictions' }, { key: 'positions', label: 'Open Positions' },
   { key: 'trades', label: 'Completed Trades' }, { key: 'orders', label: 'Orders' },
   { key: 'ledger', label: 'Portfolio Ledger' }, { key: 'activity', label: 'Agent Activity' },
-  { key: 'risk', label: 'Risk Events' }, { key: 'emails', label: 'Email History' },
+  { key: 'risk', label: 'Risk Events' }, { key: 'emails', label: 'Email History' }, { key: 'history', label: 'History' },
 ]
 
 const money = (v: number | null | undefined) =>
@@ -152,6 +156,65 @@ function EquitySpark({ trades }: { trades: AgenticTrade[] }) {
     <svg viewBox={`0 0 ${w} ${h}`} className="h-32 w-full rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
       <polyline points={path} fill="none" stroke="#6366f1" strokeWidth="2" />
     </svg>
+  )
+}
+
+function istDay(offsetDays: number): string {
+  const d = new Date(Date.now() - offsetDays * 86400000)
+  return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
+}
+
+function HistoryPanel({ token }: { token: string }) {
+  const [days, setDays] = useState<DailySummary[]>([])
+  const [calls, setCalls] = useState<SavedCall[]>([])
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    if (!token) return
+    setLoading(true)
+    const dayList = Array.from({ length: 14 }, (_, i) => istDay(i))
+    Promise.all([
+      Promise.all(dayList.map(d => getDailySummary(token, d).catch(() => null))),
+      getSavedCalls(token, 'ALL').catch(() => [] as SavedCall[]),
+    ]).then(([sums, cl]) => {
+      setDays(sums.filter((x): x is DailySummary => x !== null && x.text !== undefined))
+      setCalls(cl)
+    }).finally(() => setLoading(false))
+  }, [token])
+
+  return (
+    <section className="space-y-6">
+      <div>
+        <h2 className="mb-2 text-sm font-semibold text-zinc-800 dark:text-zinc-200">Daily history (last 14 days, newest first)</h2>
+        {loading && <p className="text-sm text-zinc-500">Loading history…</p>}
+        {!loading && days.length === 0 && <p className="text-sm text-zinc-500">No history yet.</p>}
+        <div className="space-y-3">
+          {days.map(d => (
+            <div key={d.date} className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
+              <p className="mb-1 text-xs font-semibold text-zinc-500">{d.date} · {d.scans_completed} scan(s) · orders: {d.orders_placed.length ? d.orders_placed.join(', ') : 'none'}</p>
+              <p className="whitespace-pre-line text-sm leading-relaxed text-zinc-800 dark:text-zinc-200">{d.text}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div>
+        <h2 className="mb-2 text-sm font-semibold text-zinc-800 dark:text-zinc-200">All saved calls</h2>
+        <Table
+          head={['Time', 'Symbol', 'Call', 'LTP at call', 'Expected price', 'Exp. return', 'AI score', 'Source', 'Why']}
+          rows={calls.map(c => [
+            new Date(c.time).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
+            c.symbol,
+            <span key="c" className={`rounded px-2 py-0.5 text-[11px] font-bold text-white ${c.side === 'BUY' ? 'bg-emerald-600' : 'bg-red-600'}`}>{c.side}</span>,
+            c.ltp_at_call === null ? '—' : money(c.ltp_at_call),
+            c.expected_price === null ? '—' : money(c.expected_price),
+            pctText(c.expected_return_pct),
+            c.ai_score ?? '—',
+            c.source,
+            <span key="w" className="text-zinc-500">{c.reason}</span>,
+          ])}
+          empty="No calls saved yet." />
+      </div>
+    </section>
   )
 }
 
@@ -266,6 +329,14 @@ export default function AgenticPaperView() {
               <span className={`rounded px-2 py-1 text-xs font-semibold ${overview.emergency_stop ? 'bg-red-600 text-white' : overview.paused ? 'bg-amber-500 text-white' : 'bg-emerald-600 text-white'}`}>
                 {overview.emergency_stop ? 'EMERGENCY STOP' : overview.paused ? 'PAUSED' : 'RUNNING'}
               </span>
+              {overview.trading_window && (
+                <span className={`rounded px-2 py-1 text-xs font-semibold ${overview.trading_window.status === 'OPEN' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300' : 'bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300'}`}>
+                  Trading window {overview.trading_window.status}
+                  {overview.trading_window.status === 'CLOSED' && overview.trading_window.next_open
+                    ? ` · opens ${new Date(overview.trading_window.next_open).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })} IST`
+                    : ' · 09:15–15:30 IST'}
+                </span>
+              )}
               {isAdmin && (
                 <>
                   <button disabled={busy || overview.paused} onClick={() => act(() => agenticControl(token, 'pause'))}
@@ -395,6 +466,8 @@ export default function AgenticPaperView() {
                 rows={risk.map(r => [new Date(r.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }), r.code, r.symbol ?? '—', r.message])}
                 empty="No risk events. The Risk Agent has not vetoed anything." />
             )}
+
+            {tab === 'history' && <HistoryPanel token={token} />}
 
             {tab === 'emails' && (
               <Table head={['Time', 'Category', 'Subject', 'Status', 'Attempts', 'Error']}

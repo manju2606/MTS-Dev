@@ -358,13 +358,27 @@ async def _universe(limit: int) -> list[str]:
     return await default_universe(min(max(limit, 1), MAX_UNIVERSE))
 
 
+async def _universe_with_fallback(db: AsyncSession) -> list[str]:
+    """NSE's top-traded list, or the last good universe when NSE refuses the request."""
+    from app.services.agentic_paper_scanner import last_good_universe
+
+    try:
+        return await _universe(MAX_UNIVERSE)
+    except Exception as exc:
+        symbols = await last_good_universe(db)
+        log.warning("research_universe_fallback", error=str(exc)[:160], symbols=len(symbols or []))
+        if symbols:
+            return symbols
+        raise
+
+
 async def _run_job(job_id: uuid.UUID, kind: str, symbols: list[str] | None, months: int) -> None:
     from app.infra.db.session import AsyncSessionLocal
 
     async with AsyncSessionLocal() as db:
         job = await db.get(ResearchJobORM, job_id)
         try:
-            universe = symbols or await _universe(MAX_UNIVERSE)
+            universe = symbols or await _universe_with_fallback(db)
             job.progress = f"syncing {len(universe)} symbols"
             await db.commit()
             sync = await sync_history(db, universe, months=months)

@@ -76,7 +76,8 @@ async def _scan_due(db) -> bool:
         .order_by(ScannerRunORM.started_at.desc())
         .limit(1)
     )
-    return last is None or (datetime.utcnow() - last) >= SCAN_INTERVAL
+    # Timestamps in the database are Asia/Kolkata wall-clock (see agentic_paper_service._now).
+    return last is None or (svc._now() - last) >= SCAN_INTERVAL
 
 
 async def job_market_cycle() -> None:

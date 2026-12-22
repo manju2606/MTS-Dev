@@ -135,6 +135,7 @@ async def run_scan(
             horizons[key] = [i.symbol for i in screen(snaps, key, limit=5)]
         summary = {
             "universe": len(universe),
+            "universe_symbols": universe,
             "scored": len(rows),
             "buy_candidates": sum(1 for r in rows if r["decision"] == "BUY"),
             "sell_candidates": sum(1 for r in rows if r["decision"] == "SELL"),
@@ -305,3 +306,25 @@ async def nse_bar(symbol: str):
         high=D(str(stock["highPrice"])),
         low=D(str(stock["lowPrice"])),
     )
+
+
+async def last_good_universe(db) -> list[str] | None:
+    """The universe used by the most recent successful scan, for when NSE cannot supply one."""
+    from sqlalchemy import select
+
+    from app.infra.db.agentic_paper_models import ScannerRunORM
+
+    row = (
+        (
+            await db.execute(
+                select(ScannerRunORM.summary)
+                .where(ScannerRunORM.status == "OK")
+                .order_by(ScannerRunORM.started_at.desc())
+                .limit(1)
+            )
+        )
+        .scalars()
+        .first()
+    )
+    symbols = (row or {}).get("universe_symbols") if isinstance(row, dict) else None
+    return list(symbols) if symbols else None

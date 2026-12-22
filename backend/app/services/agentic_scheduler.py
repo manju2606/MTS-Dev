@@ -61,44 +61,61 @@ async def _open_bars(db, p) -> dict[str, Bar]:
     return bars
 
 
-SCAN_INTERVAL = timedelta(minutes=10)
+ENTRY_CUTOFF = (15, 15)  # no new entries after 15:15 IST, so nothing is opened into the close
 
 
-async def _scan_due(db) -> bool:
-    """A full scan runs at most every SCAN_INTERVAL. Between scans, only exits are checked."""
-    from sqlalchemy import select
-
-    from app.infra.db.agentic_paper_models import ScannerRunORM
-
-    last = await db.scalar(
-        select(ScannerRunORM.started_at)
-        .where(ScannerRunORM.status == "OK")
-        .order_by(ScannerRunORM.started_at.desc())
-        .limit(1)
-    )
-    # Timestamps in the database are Asia/Kolkata wall-clock (see agentic_paper_service._now).
-    return last is None or (svc._now() - last) >= SCAN_INTERVAL
+def _before_entry_cutoff(now: datetime) -> bool:
+    return (now.hour, now.minute) < ENTRY_CUTOFF
 
 
-async def job_market_cycle() -> None:
-    """Every 5 minutes during the session: exits first, then new entries from a fresh scan.
+async def job_exit_check() -> None:
+    """Every minute during the session: check stops and targets on open positions.
 
-    Runs only between 09:15 and 15:30 IST on trading days, so no trade is placed or exited
-    outside the market.
+    Runs even when the engine is paused, so an open position is never left unprotected.
     """
     if not is_market_hours(datetime.now(IST)):
         return
     async with AsyncSessionLocal() as db:
         p = await svc.get_or_create_portfolio(db)
-        # Exits run even when paused: protecting open positions must never be blocked.
         exits = await svc.process_exits(db, p, await _open_bars(db, p))
-        entries: list[dict] = []
-        if await _engine_active(db) and await _scan_due(db):
-            symbols = await scanner.default_universe(DEFAULT_UNIVERSE_LIMIT)
-            scan = await scanner.run_scan(db, symbols)
-            entries = await scanner.place_scan_entries(db, p, scan)
         await db.commit()
-        log.info("agentic_market_cycle", exits=len(exits), entries=len(entries))
+        if exits:
+            log.info("agentic_exit_check", exits=len(exits))
+
+
+async def job_scan_cycle() -> None:
+    """Every 5 minutes during the session: score the universe and place new entries.
+
+    If NSE cannot supply the top-traded list, the last successful universe is reused and the
+    failure is recorded, so a single NSE error does not stop the engine for the day.
+    """
+    now = datetime.now(IST)
+    if not is_market_hours(now) or not _before_entry_cutoff(now):
+        return
+    async with AsyncSessionLocal() as db:
+        if not await _engine_active(db):
+            return
+        p = await svc.get_or_create_portfolio(db)
+        try:
+            symbols = await scanner.default_universe(DEFAULT_UNIVERSE_LIMIT)
+            source = "nse"
+        except Exception as exc:
+            symbols = await scanner.last_good_universe(db)
+            source = "last_good"
+            await svc.log_activity(
+                db,
+                "scanner",
+                "UNIVERSE_FALLBACK",
+                None,
+                {"error": str(exc)[:200], "universe_from": "last_good" if symbols else "none"},
+            )
+            if not symbols:
+                await db.commit()
+                return
+        scan = await scanner.run_scan(db, symbols)
+        entries = await scanner.place_scan_entries(db, p, scan)
+        await db.commit()
+        log.info("agentic_scan_cycle", universe_source=source, entries=len(entries))
 
 
 async def job_btst_open() -> None:
@@ -244,9 +261,16 @@ def register_agentic_jobs(scheduler) -> None:
         max_instances=1,
     )
     scheduler.add_job(
-        job_market_cycle,
+        job_exit_check,
+        CronTrigger(day_of_week="mon-fri", hour="9-15", minute="*", second=20, timezone=tz),
+        id="agentic_exit_check",
+        replace_existing=True,
+        max_instances=1,
+    )
+    scheduler.add_job(
+        job_scan_cycle,
         CronTrigger(day_of_week="mon-fri", hour="9-15", minute="*/5", second=45, timezone=tz),
-        id="agentic_market_cycle",
+        id="agentic_scan_cycle",
         replace_existing=True,
         max_instances=1,
     )

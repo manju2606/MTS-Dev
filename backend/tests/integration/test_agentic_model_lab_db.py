@@ -149,3 +149,33 @@ async def _id(version: str) -> uuid.UUID:
             .where(ModelVersionORM.version == version)
         )
         return row.id
+
+
+async def test_champion_without_artifact_is_replaced_so_forecasts_continue():
+    """Models trained before artifacts were stored must not leave a horizon without a model."""
+    await _reset()
+    await _seed_history()
+    async with Session() as db:
+        db.add(
+            ModelVersionORM(
+                id=uuid.uuid4(),
+                horizon="daily",
+                version="daily-legacy",
+                algorithm="xgboost",
+                train_rows=1,
+                metrics={},
+                feature_names=[],
+                is_active=True,
+                status="champion",
+            )
+        )
+        await db.commit()
+    async with Session() as db:
+        out = await ms.train_horizon(db, "daily", ["AAA", "BBB"], min_train=250, test_size=60)
+        await db.commit()
+    assert out["status"] == "champion"
+    async with Session() as db:
+        legacy = await db.scalar(
+            select(ModelVersionORM).where(ModelVersionORM.version == "daily-legacy")
+        )
+    assert legacy.status == "retired"

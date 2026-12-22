@@ -220,9 +220,15 @@ async def train_horizon(
             ModelVersionORM.horizon == horizon, ModelVersionORM.status == "champion"
         )
     )
-    status = "challenger" if champ is not None else "champion"
-    if champ is not None:
+    # A champion with no stored artifact cannot serve forecasts (models trained before artifacts
+    # were stored). Replace it, so the horizon is not left without a model.
+    servable = champ is not None and await db.get(ModelArtifactORM, champ.id) is not None
+    status = "challenger" if servable else "champion"
+    if servable:
         metrics["vs_champion"] = _compare(metrics, champ.metrics)
+    elif champ is not None:
+        champ.status = "retired"
+        champ.is_active = False
     version = f"{horizon}-{algorithm}-{_now():%Y%m%d%H%M%S}"
     row = ModelVersionORM(
         id=uuid.uuid4(),

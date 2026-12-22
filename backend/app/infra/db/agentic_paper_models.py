@@ -9,6 +9,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import (
     BigInteger,
@@ -29,6 +30,14 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.infra.db.models import Base
 
+IST = ZoneInfo("Asia/Kolkata")
+
+
+def ist_now() -> datetime:
+    """Current Asia/Kolkata wall-clock time, stored without a zone like every agentic timestamp."""
+    return datetime.now(IST).replace(tzinfo=None)
+
+
 MONEY = Numeric(18, 4)
 
 
@@ -46,8 +55,8 @@ class PaperPortfolioORM(Base):
     peak_equity: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
     paused: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     emergency_stop: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=ist_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=ist_now)
 
 
 class PaperOrderORM(Base):
@@ -83,7 +92,7 @@ class PaperOrderORM(Base):
         String(12), nullable=False
     )  # PENDING|FILLED|PARTIAL|REJECTED|CANCELLED
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=ist_now)
 
 
 class PaperPositionORM(Base):
@@ -112,7 +121,7 @@ class PaperPositionORM(Base):
     invested: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
     realized_pnl: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=0)
     is_open: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    opened_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    opened_at: Mapped[datetime] = mapped_column(DateTime, default=ist_now)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
@@ -142,7 +151,7 @@ class PaperTradeORM(Base):
     gross_pnl: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
     fees: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
     net_pnl: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
-    closed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    closed_at: Mapped[datetime] = mapped_column(DateTime, default=ist_now, index=True)
 
 
 class PaperTransactionORM(Base):
@@ -160,7 +169,7 @@ class PaperTransactionORM(Base):
     quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     cash_delta: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
     ref: Mapped[str] = mapped_column(String(128), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=ist_now)
 
 
 class PaperPnlHistoryORM(Base):
@@ -188,7 +197,7 @@ class AgentActivityLogORM(Base):
     action: Mapped[str] = mapped_column(String(60), nullable=False)
     symbol: Mapped[str | None] = mapped_column(String(50), nullable=True)
     detail: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=ist_now)
 
 
 class RiskEventORM(Base):
@@ -201,7 +210,7 @@ class RiskEventORM(Base):
     symbol: Mapped[str | None] = mapped_column(String(50), nullable=True)
     code: Mapped[str] = mapped_column(String(40), nullable=False)
     message: Mapped[str] = mapped_column(Text, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=ist_now)
 
 
 class EmailNotificationORM(Base):
@@ -218,7 +227,7 @@ class EmailNotificationORM(Base):
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     dedupe_key: Mapped[str | None] = mapped_column(String(160), nullable=True, unique=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=ist_now)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
@@ -230,7 +239,7 @@ class ModelVersionORM(Base):
     horizon: Mapped[str] = mapped_column(String(10), nullable=False)  # daily|weekly|monthly
     version: Mapped[str] = mapped_column(String(60), nullable=False)
     algorithm: Mapped[str] = mapped_column(String(20), nullable=False)  # xgboost|lightgbm
-    trained_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    trained_at: Mapped[datetime] = mapped_column(DateTime, default=ist_now)
     train_rows: Mapped[int] = mapped_column(Integer, nullable=False)
     metrics: Mapped[dict] = mapped_column(JSONB, nullable=False)
     feature_names: Mapped[list] = mapped_column(JSONB, nullable=False)
@@ -249,9 +258,7 @@ class AIPredictionORM(Base):
     horizon: Mapped[str] = mapped_column(
         String(10), nullable=False
     )  # daily|weekly|monthly|btst|intraday
-    predicted_at: Mapped[datetime] = mapped_column(
-        DateTime, default=datetime.utcnow, nullable=False
-    )
+    predicted_at: Mapped[datetime] = mapped_column(DateTime, default=ist_now, nullable=False)
     target_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     reference_price: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
     predicted_price: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
@@ -276,7 +283,7 @@ class PredictionOutcomeORM(Base):
         nullable=False,
         unique=True,
     )
-    evaluated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    evaluated_at: Mapped[datetime] = mapped_column(DateTime, default=ist_now)
     actual_price: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
     actual_return_pct: Mapped[Decimal] = mapped_column(Numeric(9, 4), nullable=False)
     direction_correct: Mapped[bool] = mapped_column(Boolean, nullable=False)
@@ -289,7 +296,7 @@ class ScannerRunORM(Base):
     __tablename__ = "scanner_runs"
 
     id: Mapped[uuid.UUID] = _uuid_pk()
-    started_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=ist_now)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     universe_size: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(12), nullable=False)  # RUNNING|OK|FAILED|SKIPPED
@@ -301,7 +308,7 @@ class MarketDataHealthORM(Base):
     __tablename__ = "market_data_health"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    checked_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    checked_at: Mapped[datetime] = mapped_column(DateTime, default=ist_now, index=True)
     provider: Mapped[str] = mapped_column(String(30), nullable=False)  # zerodha | nse_mcp
     ok: Mapped[bool] = mapped_column(Boolean, nullable=False)
     detail: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -331,7 +338,7 @@ class ResearchJobORM(Base):
     kind: Mapped[str] = mapped_column(String(20), nullable=False)  # research | sync | nightly
     status: Mapped[str] = mapped_column(String(10), nullable=False)  # RUNNING | DONE | FAILED
     progress: Mapped[str | None] = mapped_column(String(200), nullable=True)
-    started_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=ist_now)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     summary: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)

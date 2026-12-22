@@ -314,7 +314,7 @@ export default function AgenticPaperView() {
               <section className="space-y-3">
                 {!scan ? <p className="text-sm text-zinc-500">No scan has run yet. Run one from the controls above.</p> : (
                   <>
-                    <p className="text-xs text-zinc-500">Run {scan.status} · universe {scan.universe_size} · {new Date(scan.started_at).toLocaleString('en-IN')}</p>
+                    <p className="text-xs text-zinc-500">Run {scan.status} · universe {scan.universe_size} · {new Date(scan.started_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</p>
                     {scan.error && <p className="text-xs text-red-500">{scan.error}</p>}
                     {scan.summary && (
                       <>
@@ -336,7 +336,7 @@ export default function AgenticPaperView() {
               <Table sideCol={6} tradedCol={1} tradedSymbols={new Set(orders.filter(o => o.status === 'FILLED' || o.status === 'PARTIAL').map(o => o.symbol))}
                 head={['Time', 'Symbol', 'LTP', 'Expected price', 'Exp. return', 'Horizon', 'Decision', 'AI score', 'P(up)', 'P(down)', 'Model', 'Why']}
                 rows={predictions.map(p => [
-                  new Date(p.predicted_at).toLocaleString('en-IN'), p.symbol,
+                  new Date(p.predicted_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }), p.symbol,
                   ltp[p.symbol] ? <span key="l" className="font-mono">{money(ltp[p.symbol].ltp)} <span className={`text-[10px] ${signed(ltp[p.symbol].pct_change)}`}>{pctText(ltp[p.symbol].pct_change)}</span></span> : '—',
                   money(p.predicted_price), pctText(p.expected_return_pct), p.horizon, p.decision, p.ai_score,
                   p.prob_up ?? '—', p.prob_down ?? '—', p.model_version ?? 'none',
@@ -353,14 +353,14 @@ export default function AgenticPaperView() {
                   return [p.symbol, p.side, p.strategy, p.quantity, money(p.avg_entry), money(live ?? null),
                     <span key="u" className={signed(unreal)}>{money(unreal)}</span>, money(p.stop_loss),
                     money(p.target1), money(p.target2), p.target1_hit ? 'Yes' : 'No', money(p.invested),
-                    new Date(p.opened_at).toLocaleString('en-IN')]
+                    new Date(p.opened_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })]
                 })}
                 empty="No open paper positions." />
             )}
 
             {tab === 'trades' && (
               <Table head={['Closed', 'Symbol', 'Strategy', 'Qty', 'Entry', 'Exit', 'Reason', 'Gross', 'Fees', 'Net']}
-                rows={trades.map(t => [new Date(t.closed_at).toLocaleString('en-IN'), t.symbol, t.strategy, t.quantity,
+                rows={trades.map(t => [new Date(t.closed_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }), t.symbol, t.strategy, t.quantity,
                   money(t.entry_price), money(t.exit_price), t.exit_reason, money(t.gross_pnl), money(t.fees),
                   <span key="n" className={signed(t.net_pnl)}>{money(t.net_pnl)}</span>])}
                 empty="No completed trades yet." />
@@ -368,7 +368,7 @@ export default function AgenticPaperView() {
 
             {tab === 'orders' && (
               <Table head={['Time', 'Symbol', 'Side', 'Type', 'Status', 'Req. qty', 'Filled', 'Price', 'Fees', 'Reason']}
-                rows={orders.map(o => [new Date(o.created_at).toLocaleString('en-IN'), o.symbol, o.side, o.order_type,
+                rows={orders.map(o => [new Date(o.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }), o.symbol, o.side, o.order_type,
                   o.status, o.requested_quantity, o.filled_quantity, money(o.executed_price ?? o.requested_price),
                   money(o.fees), o.reason ?? '—'])} />
             )}
@@ -379,26 +379,26 @@ export default function AgenticPaperView() {
                   {ledger.reconciles ? 'Ledger reconciles with cash and positions.' : `Mismatch: ${ledger.issues.join('; ')}`}
                 </p>
                 <Table head={['Time', 'Kind', 'Symbol', 'Qty', 'Cash effect', 'Reference']}
-                  rows={ledger.entries.map(e => [new Date(e.created_at).toLocaleString('en-IN'), e.kind, e.symbol ?? '—',
+                  rows={ledger.entries.map(e => [new Date(e.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }), e.kind, e.symbol ?? '—',
                     e.quantity, money(e.cash_delta), e.ref])} />
               </section>
             )}
 
             {tab === 'activity' && (
               <Table head={['Time', 'Agent', 'Action', 'Symbol', 'Detail']}
-                rows={activity.map(a => [new Date(a.created_at).toLocaleString('en-IN'), a.agent, a.action, a.symbol ?? '—',
+                rows={activity.map(a => [new Date(a.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }), a.agent, a.action, a.symbol ?? '—',
                   <span key="d" className="font-mono text-[10px] text-zinc-500">{a.detail ? JSON.stringify(a.detail) : '—'}</span>])} />
             )}
 
             {tab === 'risk' && (
               <Table head={['Time', 'Code', 'Symbol', 'Message']}
-                rows={risk.map(r => [new Date(r.created_at).toLocaleString('en-IN'), r.code, r.symbol ?? '—', r.message])}
+                rows={risk.map(r => [new Date(r.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }), r.code, r.symbol ?? '—', r.message])}
                 empty="No risk events. The Risk Agent has not vetoed anything." />
             )}
 
             {tab === 'emails' && (
               <Table head={['Time', 'Category', 'Subject', 'Status', 'Attempts', 'Error']}
-                rows={emails.map(e => [new Date(e.created_at).toLocaleString('en-IN'), e.category, e.subject, e.status,
+                rows={emails.map(e => [new Date(e.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }), e.category, e.subject, e.status,
                   e.attempts, e.last_error ?? '—'])} empty="No emails queued yet." />
             )}
           </>

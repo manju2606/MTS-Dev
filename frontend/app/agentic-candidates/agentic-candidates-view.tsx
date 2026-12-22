@@ -159,7 +159,7 @@ function StockPanel({ token, symbol, pred, live, onClose }: { token: string; sym
         <>
           <p className="text-xs text-zinc-500">ATR14 {num(data.atr14)} · RSI14 {num(data.rsi14, 1)}</p>
           <Table head={['Date', 'Open', 'High', 'Low', 'Close', 'Volume']}
-            rows={[...data.bars].reverse().slice(0, 20).map(b => [b.date, num(b.open), num(b.high), num(b.low), num(b.close), b.volume.toLocaleString('en-IN')])}
+            rows={[...data.bars].reverse().slice(0, 20).map(b => [b.date, num(b.open), num(b.high), num(b.low), num(b.close), b.volume.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })])}
             empty="No history yet. Run research to sync prices." />
         </>
       )}
@@ -381,7 +381,7 @@ export default function CandidatesView() {
           <div>
             <h1 className="text-lg font-semibold text-zinc-900 dark:text-zinc-50">Candidates &amp; Research</h1>
             <p className="text-xs text-zinc-400">
-              {summary ? `Prices as of ${summary.as_of ?? '—'} · ${summary.analyzed} of ${summary.universe_size} stocks analysed · updated ${summary.finished_at ? new Date(summary.finished_at).toLocaleString('en-IN') : '—'}` : 'No research run yet'}
+              {summary ? `Prices as of ${summary.as_of ?? '—'} · ${summary.analyzed} of ${summary.universe_size} stocks analysed · updated ${summary.finished_at ? new Date(summary.finished_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '—'}` : 'No research run yet'}
             </p>
           </div>
           {isAdmin && (
@@ -442,7 +442,7 @@ export default function CandidatesView() {
           <Table
             head={['Time', 'Symbol', 'Call', 'LTP at call', 'Expected price', 'Exp. return', 'AI score', 'Source', 'Stop', 'Target 1', 'Why']}
             rows={calls.filter(c => callFilter === 'ALL' || c.side === callFilter).map(c => [
-              new Date(c.time).toLocaleString('en-IN'),
+              new Date(c.time).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
               c.symbol,
               <span key="c" className={`rounded px-2 py-0.5 text-[11px] font-bold text-white ${c.side === 'BUY' ? 'bg-emerald-600' : 'bg-red-600'}`}>{c.side}</span>,
               c.ltp_at_call === null ? '—' : `₹${num(c.ltp_at_call)}`,

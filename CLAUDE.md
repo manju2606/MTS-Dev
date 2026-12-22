@@ -160,13 +160,15 @@ Every trade (paper or live) must be persisted with full audit trail before execu
 
 ## Development Phases
 
-Currently targeting **Phase 1**:
+Current state: Phase 1 is complete; Phase 2 paper-trading components are built (see the update below).
 - Authentication & RBAC
 - Dashboard
 - Market Scanner (NSE/BSE)
 - Paper Trading
 
-Phase 2 (AI Engine, Risk Engine, Backtesting), Phase 3 (Broker integrations, Live Trading), and Phase 4 (ML, Multi-client SaaS) come later — do not build Phase 2+ features while working in Phase 1.
+**Update (Dec 2026):** the owner has approved building the agentic paper-trading engine, including the AI prediction models, the risk veto, the trade emails and the research dashboard. These are paper-only. Real broker order placement is disabled in code (`app/core/execution_mode.py`) and is not configurable by environment.
+
+Still later: Phase 3 (live broker trading, which stays disabled) and Phase 4 (multi-client SaaS). Do not enable live orders without an explicit code change and review.
 
 ---
 

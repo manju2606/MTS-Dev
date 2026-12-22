@@ -320,3 +320,18 @@ class MarketDailyOHLCVORM(Base):
     close: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
     volume: Mapped[int] = mapped_column(BigInteger, nullable=False)
     source: Mapped[str] = mapped_column(String(30), nullable=False)  # zerodha | csv
+
+
+class ResearchJobORM(Base):
+    """Background research jobs. Stored in the database so any backend machine can report status."""
+
+    __tablename__ = "research_jobs"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)  # research | sync | nightly
+    status: Mapped[str] = mapped_column(String(10), nullable=False)  # RUNNING | DONE | FAILED
+    progress: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    summary: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)

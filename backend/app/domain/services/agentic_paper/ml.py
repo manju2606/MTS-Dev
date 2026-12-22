@@ -182,15 +182,21 @@ def train_bundle(
     algorithm: str = "xgboost",
     min_train: int = 250,
     test_size: int = 60,
+    max_splits: int = 12,
 ) -> TrainedBundle:
     """Walk-forward evaluation, then a final fit on all labelled rows."""
-    data = feats.join(targets).dropna()
+    # Align by position: pooled multi-symbol frames repeat dates, so a date-index join would
+    # multiply rows (each date paired with every symbol's copy).
+    data = feats.reset_index(drop=True).join(targets.reset_index(drop=True)).dropna()
     x_all = data[FEATURES].to_numpy(dtype=float)
     y_cls = data["label"].to_numpy(dtype=int)
     y_reg = data["fwd_return"].to_numpy(dtype=float)
     splits = walk_forward_splits(
         len(data), horizon=horizon, min_train=min_train, test_size=test_size
     )
+    # Evaluate only the most recent splits: cost grows with history, and recent folds matter most.
+    if max_splits and len(splits) > max_splits:
+        splits = splits[-max_splits:]
     if not splits:
         raise ValueError(f"not enough history: {len(data)} labelled rows for {horizon}")
 

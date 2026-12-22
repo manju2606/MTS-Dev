@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import uuid
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app.api.deps import CurrentUser, DBSession, require_role
@@ -398,3 +399,75 @@ async def accuracy(_: CurrentUser, db: DBSession) -> dict:
     from app.services import agentic_model_service as ms
 
     return await ms.accuracy_summary(db)
+
+
+class ResearchRunBody(BaseModel):
+    symbols: list[str] | None = None  # 1 to 100; omitted = top traded NSE equities
+    months: int = Field(13, ge=3, le=24)  # history depth per symbol
+    sync: bool = True
+
+
+@router.post("/research/run", dependencies=[_admin])
+async def research_run(body: ResearchRunBody, db: DBSession) -> dict:
+    """Start a background research job: sync history, train, analyze. Returns a job id at once."""
+    from app.services import agentic_research_service as rsvc
+    from app.services.agentic_paper_scanner import validate_universe
+
+    try:
+        symbols = validate_universe(body.symbols) if body.symbols else None
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    job_id = await rsvc.start_job(db, "research", symbols, months=body.months)
+    await db.commit()
+    return {"job_id": str(job_id), "status": "RUNNING"}
+
+
+@router.get("/research/jobs/{job_id}")
+async def research_job(job_id: uuid.UUID, _: CurrentUser, db: DBSession) -> dict:
+    from app.infra.db.agentic_paper_models import ResearchJobORM
+
+    job = await db.get(ResearchJobORM, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="job not found")
+    return {
+        "job_id": str(job.id),
+        "kind": job.kind,
+        "status": job.status,
+        "progress": job.progress,
+        "started_at": job.started_at.isoformat(),
+        "finished_at": job.finished_at.isoformat() if job.finished_at else None,
+        "error": job.error,
+    }
+
+
+@router.get("/research/latest")
+async def research_latest(_: CurrentUser, db: DBSession) -> dict | None:
+    from app.services import agentic_research_service as rsvc
+
+    job = await rsvc.latest_done(db)
+    if job is None:
+        return None
+    return {
+        "job_id": str(job.id),
+        "finished_at": job.finished_at.isoformat() if job.finished_at else None,
+        **(job.summary or {}),
+    }
+
+
+@router.get("/research/stock/{symbol}")
+async def research_stock(symbol: str, _: CurrentUser, db: DBSession) -> dict:
+    from app.services import agentic_research_service as rsvc
+
+    return await rsvc.stock_view(db, symbol.upper())
+
+
+@router.get("/target-tracker")
+async def target_tracker(
+    _: CurrentUser, db: DBSession, days: int = Query(60, ge=7, le=365)
+) -> dict:
+    from app.services import agentic_research_service as rsvc
+
+    p = await svc.get_or_create_portfolio(db)
+    out = await rsvc.target_tracker(db, p.id, float(p.starting_capital), days)
+    await db.commit()
+    return out

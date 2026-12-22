@@ -6937,3 +6937,50 @@ export const agenticScan = (t: string) =>
   })
 export const agenticEvaluate = (t: string) =>
   agenticFetch<{ evaluated: number }>(t, '/outcomes/evaluate', { method: 'POST' })
+
+// ── Research and candidates (read-only analysis; no orders) ──────────────────
+
+export type ResearchHorizon = {
+  predicted_price: number; expected_return_pct: number; interval_low_price: number
+  interval_high_price: number; prob_up: number; prob_down: number; target_date: string
+}
+export type ResearchCandidate = {
+  symbol: string; side: 'BUY' | 'SELL'; score: number; band: string; probability: number
+  prob_up: number; prob_down: number; expected_return_pct: number; predicted_price: number
+  entry: number; stop_loss: number; target1: number; target2: number; risk_reward: number
+  atr_pct: number | null; rsi14: number | null; trend: string; target_date: string; reason: string
+}
+export type ResearchPrediction = {
+  symbol: string; reference_price: number; atr_pct: number | null; rsi14: number | null
+  daily?: ResearchHorizon | null; weekly?: ResearchHorizon | null; monthly?: ResearchHorizon | null
+}
+export type ResearchSummary = {
+  job_id: string; finished_at: string | null; kind: string; universe_size: number; as_of: string | null
+  analyzed: number; skipped_count: number; models_active: Record<string, string>
+  mood: Record<string, unknown>
+  models: Record<string, { version?: string; error?: string; metrics?: Record<string, unknown> }>
+  candidates_next_session: ResearchCandidate[]
+  predictions: ResearchPrediction[]
+  sync: { synced: number; failed: Record<string, string> }
+} | null
+export type ResearchJob = {
+  job_id: string; kind: string; status: 'RUNNING' | 'DONE' | 'FAILED'; progress: string | null
+  started_at: string; finished_at: string | null; error: string | null
+}
+export type ResearchStock = {
+  symbol: string; atr14: number | null; rsi14: number | null
+  bars: { date: string; open: number; high: number; low: number; close: number; volume: number }[]
+  snapshot: Record<string, number | string | null> | null
+}
+export type TargetTracker = {
+  target_band_pct: [number, number]; days_traded: number; days_in_band: number
+  average_daily_return_pct: number | null; series: { date: string; net_pnl: number; return_pct: number }[]; note: string
+}
+
+export const getResearchLatest = (t: string) => agenticFetch<ResearchSummary>(t, '/research/latest')
+export const getResearchJob = (t: string, id: string) => agenticFetch<ResearchJob>(t, `/research/jobs/${id}`)
+export const startResearch = (t: string) =>
+  agenticFetch<{ job_id: string; status: string }>(t, '/research/run', { method: 'POST', body: JSON.stringify({ sync: true, months: 13 }) })
+export const getResearchStock = (t: string, symbol: string) =>
+  agenticFetch<ResearchStock>(t, `/research/stock/${encodeURIComponent(symbol)}`)
+export const getTargetTracker = (t: string) => agenticFetch<TargetTracker>(t, '/target-tracker?days=60')

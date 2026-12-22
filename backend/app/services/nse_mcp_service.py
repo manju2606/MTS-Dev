@@ -330,3 +330,9 @@ async def stock_detail(symbol: str) -> dict[str, Any]:
     }
     _cache_put(key, payload)
     return payload
+
+
+async def market_mood_summary() -> dict[str, Any]:
+    """Public: market mood (indices, VIX, breadth, valuation) for research and dashboards."""
+    warnings: list[str] = []
+    return await _market_context(warnings, _today())

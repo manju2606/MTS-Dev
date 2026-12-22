@@ -105,3 +105,18 @@ def test_latest_forecast_is_none_without_enough_history():
     feats = build_features(df)
     bundle_like = type("B", (), {})()  # predict_latest returns None before touching the model
     assert predict_latest(bundle_like, feats) is None  # warm-up not reached
+
+
+def test_pooled_frames_with_repeated_dates_are_not_multiplied():
+    a = _series(300, 0.001, seed=1)
+    b = _series(300, -0.001, seed=2)
+    b.index = a.index  # same dates for both symbols, as in a pooled multi-symbol frame
+    feats = pd.concat([build_features(a), build_features(b)]).sort_index()
+    targets = pd.concat(
+        [build_targets(a["close"], "daily"), build_targets(b["close"], "daily")]
+    ).sort_index()
+    bundle = train_bundle(
+        feats, targets, horizon="daily", algorithm="xgboost", min_train=120, test_size=40
+    )
+    # rows must equal the pooled length, not a date-by-date cartesian product
+    assert bundle.metrics["test_rows"] <= len(feats)

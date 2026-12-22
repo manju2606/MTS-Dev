@@ -190,6 +190,17 @@ async def job_monthly_report() -> None:
         await db.commit()
 
 
+async def job_research_nightly() -> None:
+    """After the close on trading days: refresh two months of history, retrain, and analyze."""
+    if not is_trading_day(_today()):
+        return
+    from app.services import agentic_research_service as rsvc
+
+    async with AsyncSessionLocal() as db:
+        await rsvc.start_job(db, "nightly", None, months=2)
+        await db.commit()
+
+
 async def job_flush_email() -> None:
     async with AsyncSessionLocal() as db:
         await notify.flush_queue(db)
@@ -240,6 +251,13 @@ def register_agentic_jobs(scheduler) -> None:
         job_monthly_report,
         CronTrigger(day=1, hour=9, minute=0, timezone=tz),
         id="agentic_monthly_report",
+        replace_existing=True,
+        max_instances=1,
+    )
+    scheduler.add_job(
+        job_research_nightly,
+        CronTrigger(day_of_week="mon-fri", hour=16, minute=5, timezone=tz),
+        id="agentic_research_nightly",
         replace_existing=True,
         max_instances=1,
     )

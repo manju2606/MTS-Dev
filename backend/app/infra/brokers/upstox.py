@@ -14,6 +14,7 @@ from uuid import UUID
 import httpx
 import structlog
 
+from app.core.execution_mode import assert_real_orders_allowed
 from app.domain.interfaces.broker import AbstractBroker
 from app.domain.models.order import LiveOrder
 
@@ -91,6 +92,7 @@ class UpstoxBroker(AbstractBroker):
         order_type: str = "MARKET",
         price: float | None = None,
     ) -> LiveOrder:
+        assert_real_orders_allowed()  # paper-only: real orders are disabled
         sym_clean = symbol.replace(".NS", "").replace(".BO", "").upper()
         exch = "BSE_EQ" if exchange.upper() in ("BSE", "BO") else "NSE_EQ"
         instrument_key = f"{exch}|{sym_clean}"

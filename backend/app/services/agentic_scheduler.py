@@ -411,4 +411,8 @@ def register_agentic_jobs(scheduler) -> None:
             id=spec["id"],
             replace_existing=True,
             max_instances=1,
+            # The server is shared and sometimes busy: a run due a little late still happens,
+            # and missed runs collapse into one instead of being dropped.
+            misfire_grace_time=120,
+            coalesce=True,
         )

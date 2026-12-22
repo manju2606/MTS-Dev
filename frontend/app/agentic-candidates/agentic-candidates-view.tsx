@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { readPageCache, writePageCache } from '@/lib/page-cache'
 import { useRouter } from 'next/navigation'
 import { NavBar } from '@/components/nav-bar'
 import {
@@ -149,6 +150,9 @@ function StockPanel({ token, symbol, pred, onClose }: { token: string; symbol: s
   )
 }
 
+const CACHE_KEY = 'candidates_research'
+const REFRESH_MS = 30000
+
 type SortKey = 'symbol' | 'ltp' | 'score' | 'daily' | 'weekly' | 'monthly' | 'atr' | 'rsi'
 
 function sortForecasts(
@@ -263,6 +267,7 @@ export default function CandidatesView() {
     try {
       const [s, tr] = await Promise.all([getResearchLatest(t), getTargetTracker(t)])
       setSummary(s); setTracker(tr)
+      writePageCache(CACHE_KEY, { summary: s, tracker: tr })
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Failed to load research')
     }
@@ -273,9 +278,19 @@ export default function CandidatesView() {
     if (!t) { router.replace('/login'); return }
     setToken(t)
     setAuthChecked(true)
+    // Show the last-known research straight away; the fetch below replaces it when it returns.
+    const cached = readPageCache<{ summary: ResearchSummary; tracker: TargetTracker | null }>(CACHE_KEY)
+    if (cached) { setSummary(cached.summary); setTracker(cached.tracker) }
     load(t)
     getMe(t).then(u => setIsAdmin(u.role === 'admin')).catch(() => setIsAdmin(false))
   }, [router, load])
+
+  // Refresh the research and tracker data every 30 seconds while the page is open.
+  useEffect(() => {
+    if (!token) return
+    const id = setInterval(() => load(token), REFRESH_MS)
+    return () => clearInterval(id)
+  }, [token, load])
 
   // Live LTP for the symbols in the forecast table; refreshed every minute.
   const forecastSymbols = (summary?.predictions ?? []).map(p => p.symbol).join(',')

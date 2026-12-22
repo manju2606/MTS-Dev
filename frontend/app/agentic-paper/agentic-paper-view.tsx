@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { readPageCache, writePageCache } from '@/lib/page-cache'
 import { useRouter } from 'next/navigation'
 import { NavBar } from '@/components/nav-bar'
 import {
@@ -31,6 +32,15 @@ import {
   type AgenticScan,
   type AgenticTrade,
 } from '@/lib/api'
+
+const CACHE_KEY = 'agentic_paper'
+const REFRESH_MS = 30000
+
+type CachedAgentic = {
+  overview: AgenticOverview; positions: AgenticPosition[]; trades: AgenticTrade[]; orders: AgenticOrder[]
+  ledger: AgenticLedger; predictions: AgenticPrediction[]; scan: AgenticScan; activity: AgenticActivity[]
+  risk: AgenticRiskEvent[]; emails: AgenticEmail[]; accuracy: { evaluated: number; directional_accuracy: number | null; mae_return_pct: number | null } | null
+}
 
 type Tab = 'overview' | 'scanner' | 'predictions' | 'positions' | 'trades' | 'orders' | 'ledger' | 'activity' | 'risk' | 'emails'
 const TABS: { key: Tab; label: string }[] = [
@@ -158,6 +168,7 @@ export default function AgenticPaperView() {
       ])
       setOverview(ov); setPositions(pos); setTrades(tr); setOrders(ord); setLedger(led)
       setPredictions(pred); setScan(sc); setActivity(act); setRisk(rk); setEmails(em); setAccuracy(acc)
+      writePageCache(CACHE_KEY, { overview: ov, positions: pos, trades: tr, orders: ord, ledger: led, predictions: pred, scan: sc, activity: act, risk: rk, emails: em, accuracy: acc })
     } catch (e) {
       if (e instanceof Error && e.message.includes('disabled')) setDisabled(true)
       else setErr(e instanceof Error ? e.message : 'Failed to load agentic paper trading')
@@ -169,6 +180,13 @@ export default function AgenticPaperView() {
     if (!t) { router.replace('/login'); return }
     setToken(t)
     setAuthChecked(true)
+    // Show the last-known data straight away; the fetch below replaces it when it returns.
+    const cached = readPageCache<CachedAgentic>(CACHE_KEY)
+    if (cached) {
+      setOverview(cached.overview); setPositions(cached.positions); setTrades(cached.trades); setOrders(cached.orders)
+      setLedger(cached.ledger); setPredictions(cached.predictions); setScan(cached.scan); setActivity(cached.activity)
+      setRisk(cached.risk); setEmails(cached.emails); setAccuracy(cached.accuracy)
+    }
     loadAll(t)
     getMe(t).then(u => setIsAdmin(u.role === 'admin')).catch(() => setIsAdmin(false))
   }, [router, loadAll])
@@ -177,6 +195,13 @@ export default function AgenticPaperView() {
     setBusy(true); setErr(null)
     try { await fn(); await loadAll(token) } catch (e) { setErr(e instanceof Error ? e.message : 'Action failed') } finally { setBusy(false) }
   }
+
+  // Refresh every 30 seconds while the page is open.
+  useEffect(() => {
+    if (!token) return
+    const id = setInterval(() => loadAll(token), REFRESH_MS)
+    return () => clearInterval(id)
+  }, [token, loadAll])
 
   if (!authChecked) return null
 

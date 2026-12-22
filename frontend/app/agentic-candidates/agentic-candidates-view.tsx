@@ -64,6 +64,9 @@ function Table({ head, rows, empty = 'No records yet.', tradedCol, tradedSymbols
         return sort.dir === 'asc' ? c : -c
       })
     : rows
+  // Traded stocks always sit at the top; the chosen sort still orders rows within each group.
+  const isTraded = (r: ReactNode[]) => tradedCol !== undefined && !!tradedSymbols?.has(nodeText(r[tradedCol]))
+  const shown = tradedCol !== undefined ? [...ordered.filter(isTraded), ...ordered.filter(r => !isTraded(r))] : ordered
   function toggle(col: number) {
     setSort(prev => (prev?.col === col ? { col, dir: prev.dir === 'asc' ? 'desc' : 'asc' } : { col, dir: 'desc' }))
   }
@@ -83,8 +86,8 @@ function Table({ head, rows, empty = 'No records yet.', tradedCol, tradedSymbols
           </tr>
         </thead>
         <tbody>
-          {ordered.map((r, i) => (
-            <tr key={i} className={`border-b border-zinc-50 dark:border-zinc-800/50 ${tradedCol !== undefined && tradedSymbols?.has(nodeText(r[tradedCol])) ? 'bg-yellow-100 dark:bg-yellow-900/40' : ''}`}>
+          {shown.map((r, i) => (
+            <tr key={i} className={`border-b border-zinc-50 dark:border-zinc-800/50 ${isTraded(r) ? 'bg-yellow-100 dark:bg-yellow-900/40' : ''}`}>
               {r.map((c, j) => <td key={j} className="px-3 py-2 align-top">{c}</td>)}
             </tr>
           ))}

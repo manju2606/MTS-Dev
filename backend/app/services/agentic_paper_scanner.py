@@ -347,3 +347,110 @@ async def last_good_universe(db) -> list[str] | None:
     preds = (job or {}).get("predictions") if isinstance(job, dict) else None
     symbols = [p["symbol"] for p in preds or [] if p.get("symbol")]
     return validate_universe(symbols[:MAX_UNIVERSE]) if symbols else None
+
+
+async def build_btst_candidates(db, cfg: AgentConfig = CFG) -> list[dict]:
+    """Record tomorrow's BTST calls from the latest scan. Uses NSE data only.
+
+    A stock becomes a BTST call when it is in the BTST screen (NSE rules), its latest AI score
+    is at least cfg.btst_min_ai_score, and it is a long setup. Levels are ATR-based from the
+    stored NSE price history. The probability gate waits for a trained model, so it is not
+    applied here yet.
+    """
+    from datetime import date as _date
+
+    from sqlalchemy import select
+
+    from app.domain.services.agentic_paper import research as rs
+    from app.infra.db.agentic_paper_models import AIPredictionORM, ScannerRunORM
+    from app.services import agentic_model_service as ms
+
+    run = (
+        (
+            await db.execute(
+                select(ScannerRunORM)
+                .where(ScannerRunORM.status == "OK")
+                .order_by(ScannerRunORM.started_at.desc())
+                .limit(1)
+            )
+        )
+        .scalars()
+        .first()
+    )
+    btst_symbols = (
+        set(((run.summary or {}).get("horizon_screens") or {}).get("btst", [])) if run else set()
+    )
+    if not btst_symbols:
+        return []
+
+    latest = await db.scalar(
+        select(AIPredictionORM.predicted_at)
+        .where(AIPredictionORM.horizon == "scan")
+        .order_by(AIPredictionORM.predicted_at.desc())
+        .limit(1)
+    )
+    if latest is None:
+        return []
+    scans = (
+        (
+            await db.execute(
+                select(AIPredictionORM).where(
+                    AIPredictionORM.horizon == "scan", AIPredictionORM.predicted_at == latest
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    session = ms._nth_session_after(_date.today(), 1)
+    out: list[dict] = []
+    for row in scans:
+        if (
+            row.symbol not in btst_symbols
+            or row.decision != "BUY"
+            or (row.ai_score or 0) < cfg.btst_min_ai_score
+        ):
+            continue
+        hist = await ms.load_history(db, row.symbol)
+        atr = rs.atr14(hist) if not hist.empty else None
+        close = float(hist["close"].iloc[-1]) if not hist.empty else None
+        if not atr or not close:
+            continue
+        levels = rs.trade_levels("BUY", close, atr)
+        if levels is None:
+            continue
+        db.add(
+            AIPredictionORM(
+                id=uuid.uuid4(),
+                symbol=row.symbol,
+                horizon="btst",
+                predicted_at=svc._now(),
+                target_date=session,
+                reference_price=D(str(round(close, 2))),
+                ai_score=row.ai_score,
+                decision="BUY",
+                model_version=None,
+                feature_snapshot={
+                    "trade_type": "BTST",
+                    "atr": atr,
+                    "stop_loss": levels.stop,
+                    "target1": levels.target1,
+                    "target2": levels.target2,
+                },
+                explanation=(
+                    f"BTST call for {session}: in the BTST screen, AI score {row.ai_score}, "
+                    f"ATR-based stop {levels.stop}, target 1 {levels.target1}."
+                ),
+            )
+        )
+        out.append(
+            {
+                "symbol": row.symbol,
+                "ai_score": row.ai_score,
+                "close": close,
+                "session": session.isoformat(),
+            }
+        )
+    await db.flush()
+    return out

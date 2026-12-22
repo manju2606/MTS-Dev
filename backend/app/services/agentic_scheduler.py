@@ -7,6 +7,7 @@ Each job opens its own database session and records its outcome in the activity 
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
+from decimal import Decimal as D
 from zoneinfo import ZoneInfo
 
 import structlog
@@ -122,56 +123,70 @@ async def job_scan_cycle() -> None:
 
 
 async def job_btst_open() -> None:
-    """Next session open: BTST entries that passed the probability gate yesterday."""
+    """At the open: place the BTST entries recorded after yesterday's close, at the real open.
+
+    Stop and targets are the ATR levels set after the close, re-anchored to today's open.
+    """
     if not is_market_hours(datetime.now(IST)):
         return
+    from sqlalchemy import select
+
+    from app.domain.services.agentic_paper import research as rs
+    from app.infra.db.agentic_paper_models import AIPredictionORM
+    from app.services.agentic_paper_service import Candidate
+
     async with AsyncSessionLocal() as db:
         if not await _engine_active(db):
             return
         p = await svc.get_or_create_portfolio(db)
-        from sqlalchemy import select
-
-        from app.infra.db.agentic_paper_models import AIPredictionORM
-
-        rows = await db.execute(
-            select(AIPredictionORM).where(
-                AIPredictionORM.horizon == "btst",
-                AIPredictionORM.decision == "BUY",
-                AIPredictionORM.target_date == _today(),
+        rows = (
+            (
+                await db.execute(
+                    select(AIPredictionORM).where(
+                        AIPredictionORM.horizon == "btst",
+                        AIPredictionORM.decision == "BUY",
+                        AIPredictionORM.target_date == datetime.now(IST).date(),
+                    )
+                )
             )
+            .scalars()
+            .all()
         )
-        for pred in rows.scalars().all():
+        for pred in rows:
             bar = await scanner.nse_bar(pred.symbol)
             quote = await scanner.nse_quote(pred.symbol)
-            if bar is None or quote is None:
+            if bar is None or quote is None or not pred.feature_snapshot:
                 await svc.log_activity(db, "execution", "BTST_SKIPPED_NO_DATA", pred.symbol)
                 continue
-            from decimal import Decimal as D
-
-            from app.services.agentic_paper_service import Candidate
-
-            ref = pred.reference_price
-            c = Candidate(
-                symbol=pred.symbol,
-                sector="UNKNOWN",
-                side="BUY",
-                product="CNC",
-                strategy="BTST",
-                entry=D(str(ref)),
-                stop_loss=D(str(ref)) * D("0.98"),
-                target1=D(str(ref)) * D("1.03"),
-                target2=D(str(ref)) * D("1.05"),
-                quote=quote,
-                idempotency_key=f"btst:{pred.id}",
-                prediction_id=pred.id,
-                model_version=pred.model_version,
-                order_type="BTST_OPEN",
-                reference_close=D(str(ref)),
-                open_price=bar.open,
-                entry_low=D(str(ref)) * D("0.99"),
-                entry_high=D(str(ref)) * D("1.01"),
+            open_px = float(bar.open)
+            levels = rs.trade_levels("BUY", open_px, float(pred.feature_snapshot["atr"]))
+            if levels is None:
+                continue
+            ref = D(str(pred.reference_price))
+            await svc.place_entry(
+                db,
+                p,
+                Candidate(
+                    symbol=pred.symbol,
+                    sector="UNKNOWN",
+                    side="BUY",
+                    product="CNC",
+                    strategy="BTST",
+                    entry=D(str(open_px)),
+                    stop_loss=D(str(levels.stop)),
+                    target1=D(str(levels.target1)),
+                    target2=D(str(levels.target2)),
+                    quote=quote,
+                    idempotency_key=f"btst:{pred.id}",
+                    prediction_id=pred.id,
+                    model_version=pred.model_version,
+                    order_type="BTST_OPEN",
+                    reference_close=ref,
+                    open_price=bar.open,
+                    entry_low=ref * D("0.99"),
+                    entry_high=ref * D("1.01"),
+                ),
             )
-            await svc.place_entry(db, p, c)
         await db.commit()
 
 
@@ -183,6 +198,8 @@ async def job_post_market() -> None:
     async with AsyncSessionLocal() as db:
         p = await svc.get_or_create_portfolio(db)
         outcomes = await ms.evaluate_outcomes(db)
+        btst = await scanner.build_btst_candidates(db)
+        await svc.log_activity(db, "scheduler", "BTST_CALLS_RECORDED", detail={"count": len(btst)})
         await svc.log_activity(db, "scheduler", "POST_MARKET", detail=outcomes)
         today = _today()
         rep = await notify.performance_report(db, p.id, today, today)
@@ -279,7 +296,7 @@ def register_agentic_jobs(scheduler) -> None:
     )
     scheduler.add_job(
         job_btst_open,
-        CronTrigger(day_of_week="mon-fri", hour=9, minute=16, timezone=tz),
+        CronTrigger(day_of_week="mon-fri", hour=9, minute=20, timezone=tz),
         id="agentic_btst_open",
         replace_existing=True,
         max_instances=1,

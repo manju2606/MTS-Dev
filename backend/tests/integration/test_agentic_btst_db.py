@@ -1,0 +1,88 @@
+"""BTST calls from NSE screens and stored NSE history, against real PostgreSQL."""
+
+import os
+import uuid
+from datetime import datetime
+
+import numpy as np
+import pandas as pd
+import pytest
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from app.infra.db.agentic_paper_models import AIPredictionORM, ScannerRunORM
+from app.services import agentic_model_service as ms
+from app.services import agentic_paper_scanner as scanner
+
+pytestmark = pytest.mark.asyncio(loop_scope="session")
+URL = os.getenv(
+    "TEST_DATABASE_URL", "postgresql+asyncpg://mts:mts_password@127.0.0.1:5435/mts_test"
+)
+engine = create_async_engine(URL)
+Session = async_sessionmaker(engine, expire_on_commit=False)
+
+
+def _csv(n: int) -> str:
+    rng = np.random.default_rng(9)
+    close = 100 * np.exp(np.cumsum(0.001 + rng.normal(0, 0.01, n)))
+    dates = pd.bdate_range("2025-06-02", periods=n)
+    return pd.DataFrame(
+        {
+            "date": dates.strftime("%Y-%m-%d"),
+            "open": close,
+            "high": close * 1.01,
+            "low": close * 0.99,
+            "close": close,
+            "volume": rng.integers(9e5, 1.1e6, n),
+        }
+    ).to_csv(index=False)
+
+
+async def test_btst_call_recorded_with_atr_levels_and_next_session():
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "TRUNCATE ai_predictions, scanner_runs, market_daily_ohlcv RESTART IDENTITY CASCADE"
+            )
+        )
+    t = datetime(2026, 12, 22, 14, 0)
+    async with Session() as db:
+        await ms.import_csv_history(db, "AAA", _csv(300))
+        db.add(
+            ScannerRunORM(
+                id=uuid.uuid4(),
+                started_at=t,
+                finished_at=t,
+                universe_size=1,
+                status="OK",
+                summary={"horizon_screens": {"btst": ["AAA"]}},
+            )
+        )
+        db.add(
+            AIPredictionORM(
+                id=uuid.uuid4(),
+                symbol="AAA",
+                horizon="scan",
+                predicted_at=t,
+                reference_price=100,
+                ai_score=82,
+                decision="BUY",
+                explanation="test",
+            )
+        )
+        await db.commit()
+    async with Session() as db:
+        calls = await scanner.build_btst_candidates(db)
+        await db.commit()
+    assert [c["symbol"] for c in calls] == ["AAA"]
+    async with Session() as db:
+        row = (
+            (await db.execute(select(AIPredictionORM).where(AIPredictionORM.horizon == "btst")))
+            .scalars()
+            .one()
+        )
+    snap = row.feature_snapshot
+    assert snap["trade_type"] == "BTST"
+    assert snap["stop_loss"] < float(row.reference_price) < snap["target1"] < snap["target2"]
+    assert row.target_date > row.predicted_at.date()
+    assert row.ai_score == 82

@@ -225,11 +225,7 @@ def _ideas_payload(ideas: list[TradeIdea]) -> list[dict[str, Any]]:
 # ── public API ────────────────────────────────────────────────────────────────
 
 
-async def build_dashboard() -> dict[str, Any]:
-    cached = _cache_get("dashboard")
-    if cached is not None:
-        return cached
-
+async def _build_uncached() -> dict[str, Any]:
     warnings: list[str] = []
     today = _today()
     market, (value_rows, gain_rows, loss_rows) = await asyncio.gather(
@@ -269,6 +265,39 @@ async def build_dashboard() -> dict[str, Any]:
     _cache_put("dashboard", payload)
     log.info("nse_mcp_dashboard_built", universe=len(symbols), warnings=len(warnings))
     return payload
+
+
+_build_task: asyncio.Task | None = None
+
+
+def _log_build_result(task: asyncio.Task) -> None:
+    if not task.cancelled() and task.exception() is not None:
+        log.error("nse_mcp_dashboard_build_failed", error=str(task.exception()))
+
+
+def _ensure_build() -> asyncio.Task:
+    """Start a background build unless one is already running."""
+    global _build_task
+    if _build_task is None or _build_task.done():
+        _build_task = asyncio.create_task(_build_uncached())
+        _build_task.add_done_callback(_log_build_result)
+    return _build_task
+
+
+async def get_dashboard_status() -> dict[str, Any]:
+    """Return cached data immediately; build in the background when there is none or it is stale.
+
+    Never blocks on NSE, so the page responds within the proxy timeout.
+    """
+    hit = _cache.get("dashboard")
+    if hit is not None:
+        age = time.monotonic() - hit[0]
+        stale = age >= CACHE_TTL_SECONDS
+        if stale:
+            _ensure_build()
+        return {"status": "ready", "stale": stale, "data": hit[1]}
+    _ensure_build()
+    return {"status": "loading"}
 
 
 async def stock_detail(symbol: str) -> dict[str, Any]:

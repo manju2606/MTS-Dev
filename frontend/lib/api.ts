@@ -6837,7 +6837,11 @@ export type NseStockDetail = {
   warnings: string[]
 }
 
-export async function getNseMcpDashboard(token: string): Promise<NseDashboard> {
+export type NseDashboardResponse =
+  | { status: 'loading' }
+  | { status: 'ready'; stale: boolean; data: NseDashboard }
+
+export async function getNseMcpDashboard(token: string): Promise<NseDashboardResponse> {
   const res = await fetch(`${BASE}/api/v1/nse-mcp/dashboard`, { headers: authHeaders(token) })
   if (!res.ok) { const b = await res.json().catch(() => ({})); throw new Error((b as { detail?: string }).detail ?? 'Failed to load NSE MCP dashboard') }
   return res.json()

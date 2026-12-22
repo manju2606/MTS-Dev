@@ -318,6 +318,8 @@ export default function NseMcpView() {
   const [token, setToken] = useState('')
   const [authChecked, setAuthChecked] = useState(false)
   const [data, setData] = useState<NseDashboard | null>(null)
+  const [stale, setStale] = useState(false)
+  const [building, setBuilding] = useState(false)
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [activeKey, setActiveKey] = useState(HORIZON_FALLBACK)
@@ -326,13 +328,29 @@ export default function NseMcpView() {
   const load = useCallback(async (t: string) => {
     setLoading(true); setErr(null)
     try {
-      setData(await getNseMcpDashboard(t))
+      const res = await getNseMcpDashboard(t)
+      if (res.status === 'ready') {
+        setData(res.data)
+        setStale(res.stale)
+        setBuilding(false)
+      } else {
+        // Backend is building the dashboard in the background; poll until it's ready.
+        setBuilding(true)
+      }
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Failed to load NSE data')
+      setBuilding(false)
     } finally {
       setLoading(false)
     }
   }, [])
+
+  // While the backend builds the dashboard, re-check every 3 seconds.
+  useEffect(() => {
+    if (!building || !token) return
+    const id = setTimeout(() => load(token), 3000)
+    return () => clearTimeout(id)
+  }, [building, token, load])
 
   useEffect(() => {
     const t = localStorage.getItem('mts_token')
@@ -376,7 +394,14 @@ export default function NseMcpView() {
         </p>
 
         {err && <p className="text-sm text-red-500">{err}</p>}
-        {!data && loading && <p className="text-sm text-zinc-500">Loading NSE data (first load takes ~30s)…</p>}
+        {!data && building && (
+          <p className="text-sm text-zinc-500">
+            Building the NSE dashboard in the background. This page refreshes itself; the first build usually takes under a minute.
+          </p>
+        )}
+        {stale && data && (
+          <p className="text-xs text-amber-600 dark:text-amber-400">Showing cached data. Click Refresh for the latest.</p>
+        )}
 
         {data && (
           <>

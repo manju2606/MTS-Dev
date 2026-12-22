@@ -16,7 +16,7 @@ _SYMBOL_RE = re.compile(r"^[A-Z0-9&\-]{1,20}$")
 
 @router.get("/dashboard")
 async def get_dashboard(_: CurrentUser) -> dict:
-    return await nse_mcp_service.build_dashboard()
+    return await nse_mcp_service.get_dashboard_status()
 
 
 @router.get("/stocks/{symbol}")

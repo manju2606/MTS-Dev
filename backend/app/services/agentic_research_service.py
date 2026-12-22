@@ -132,6 +132,48 @@ def _target(horizon: str) -> date:
     return ms._nth_session_after(datetime.now(IST).date(), ml.HORIZONS[horizon])
 
 
+async def _save_calls(db: AsyncSession, calls: list[dict]) -> None:
+    """Persist each BUY/SELL call with its time, LTP at the call, expected price and AI score.
+
+    Calls are append-only. Each one keeps the levels and the LTP the moment it was made.
+    """
+    if not calls:
+        return
+    ltp_map = await live_ltp([c["symbol"] for c in calls])
+    now = _now()
+    for c in calls:
+        live = ltp_map.get(c["symbol"], {})
+        db.add(
+            AIPredictionORM(
+                id=uuid.uuid4(),
+                symbol=c["symbol"],
+                horizon="call",
+                predicted_at=now,
+                target_date=_target("daily"),
+                reference_price=D(str(c["entry"])),
+                predicted_price=D(str(c["predicted_price"])),
+                expected_return_pct=D(str(c["expected_return_pct"])),
+                prob_up=D(str(c["prob_up"])),
+                prob_down=D(str(c["prob_down"])),
+                prob_neutral=D("0"),
+                ai_score=int(c["score"]),
+                decision=c["side"],
+                model_version=None,
+                feature_snapshot={
+                    "ltp_at_call": live.get("ltp"),
+                    "ltp_at_call_as_of": live.get("as_of"),
+                    "stop_loss": c["stop_loss"],
+                    "target1": c["target1"],
+                    "target2": c["target2"],
+                    "risk_reward": c["risk_reward"],
+                    "atr_pct": c["atr_pct"],
+                    "band": c["band"],
+                },
+                explanation=c["reason"],
+            )
+        )
+
+
 async def analyze(db: AsyncSession, symbols: list[str]) -> dict:
     mood = await mood_context()
     breadth = (mood.get("stock_breadth") or {}).get("up_pct")
@@ -274,6 +316,7 @@ async def analyze(db: AsyncSession, symbols: list[str]) -> dict:
             )
 
     candidates.sort(key=lambda c: (c["score"], c["probability"]), reverse=True)  # type: ignore[index]
+    await _save_calls(db, candidates[:15])
     await db.flush()
     return {
         "as_of": as_of,

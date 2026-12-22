@@ -8,6 +8,8 @@ import {
   getMe,
   getResearchJob,
   getResearchLtp,
+  getSavedCalls,
+  type SavedCall,
   getResearchLatest,
   getResearchStock,
   getTargetTracker,
@@ -255,6 +257,8 @@ export default function CandidatesView() {
   const [isAdmin, setIsAdmin] = useState(false)
   const [authChecked, setAuthChecked] = useState(false)
   const [summary, setSummary] = useState<ResearchSummary>(null)
+  const [calls, setCalls] = useState<SavedCall[]>([])
+  const [callFilter, setCallFilter] = useState<'ALL' | 'BUY' | 'SELL'>('ALL')
   const [tracker, setTracker] = useState<TargetTracker | null>(null)
   const [job, setJob] = useState<string>('')
   const [err, setErr] = useState<string | null>(null)
@@ -266,8 +270,8 @@ export default function CandidatesView() {
   const load = useCallback(async (t: string) => {
     setErr(null)
     try {
-      const [s, tr] = await Promise.all([getResearchLatest(t), getTargetTracker(t)])
-      setSummary(s); setTracker(tr)
+      const [s, tr, cl] = await Promise.all([getResearchLatest(t), getTargetTracker(t), getSavedCalls(t, 'ALL')])
+      setSummary(s); setTracker(tr); setCalls(cl)
       writePageCache(CACHE_KEY, { summary: s, tracker: tr })
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Failed to load research')
@@ -393,6 +397,37 @@ export default function CandidatesView() {
               <span key="w" className="text-zinc-500">{c.reason}</span>,
             ])}
             empty="No candidate passed the score, probability and trend rules. That is a valid outcome: the agent does not force trades." />
+        </section>
+
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">Saved calls</h2>
+            <div className="ml-auto flex gap-2">
+              {(['ALL', 'BUY', 'SELL'] as const).map(f => (
+                <button key={f} onClick={() => setCallFilter(f)}
+                  className={`rounded-lg px-3 py-1 text-xs font-semibold ${callFilter === f ? (f === 'BUY' ? 'bg-emerald-600 text-white' : f === 'SELL' ? 'bg-red-600 text-white' : 'bg-indigo-600 text-white') : 'border border-zinc-200 bg-white text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200'}`}>
+                  {f}
+                </button>
+              ))}
+            </div>
+          </div>
+          <Table
+            head={['Time', 'Symbol', 'Call', 'LTP at call', 'Expected price', 'Exp. return', 'AI score', 'Source', 'Stop', 'Target 1', 'Why']}
+            rows={calls.filter(c => callFilter === 'ALL' || c.side === callFilter).map(c => [
+              new Date(c.time).toLocaleString('en-IN'),
+              c.symbol,
+              <span key="c" className={`rounded px-2 py-0.5 text-[11px] font-bold text-white ${c.side === 'BUY' ? 'bg-emerald-600' : 'bg-red-600'}`}>{c.side}</span>,
+              c.ltp_at_call === null ? '—' : `₹${num(c.ltp_at_call)}`,
+              c.expected_price === null ? '—' : `₹${num(c.expected_price)}`,
+              pct(c.expected_return_pct),
+              c.ai_score ?? '—',
+              c.source,
+              c.stop_loss === null ? '—' : `₹${num(c.stop_loss)}`,
+              c.target1 === null ? '—' : `₹${num(c.target1)}`,
+              <span key="w" className="text-zinc-500">{c.reason}</span>,
+            ])}
+            empty="No BUY or SELL calls saved yet. Calls are saved each time research or the scanner lists one." />
+          <p className="text-xs text-zinc-500">Every call keeps the time, the LTP at that moment, the expected price and the AI score. Calls are never edited.</p>
         </section>
 
         {selected && <StockPanel token={token} symbol={selected} pred={preds.get(selected)} live={ltp[selected]} onClose={() => setSelected(null)} />}

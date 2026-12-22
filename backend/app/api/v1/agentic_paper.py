@@ -484,3 +484,46 @@ async def research_ltp(_: CurrentUser, symbols: str = Query(..., max_length=1000
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"prices": await rsvc.live_ltp(names)}
+
+
+@router.get("/calls")
+async def saved_calls(
+    _: CurrentUser,
+    db: DBSession,
+    side: Literal["BUY", "SELL", "ALL"] = "ALL",
+    limit: int = Query(200, ge=1, le=1000),
+) -> list[dict]:
+    """Every saved BUY and SELL call, newest first, with the LTP and expected price at the time."""
+    from app.infra.db.agentic_paper_models import AIPredictionORM
+
+    q = select(AIPredictionORM).where(AIPredictionORM.decision.in_(["BUY", "SELL"]))
+    if side != "ALL":
+        q = q.where(AIPredictionORM.decision == side)
+    rows = (
+        (await db.execute(q.order_by(AIPredictionORM.predicted_at.desc()).limit(limit)))
+        .scalars()
+        .all()
+    )
+    out = []
+    for r in rows:
+        snap = r.feature_snapshot or {}
+        out.append(
+            {
+                "id": str(r.id),
+                "time": r.predicted_at.isoformat(),
+                "symbol": r.symbol,
+                "side": r.decision,
+                "source": "research" if r.horizon == "call" else "scanner",
+                "ltp_at_call": snap.get("ltp_at_call") or _money(r.reference_price),
+                "expected_price": _money(r.predicted_price),
+                "expected_return_pct": _money(r.expected_return_pct),
+                "ai_score": r.ai_score,
+                "prob_up": _money(r.prob_up),
+                "prob_down": _money(r.prob_down),
+                "stop_loss": snap.get("stop_loss"),
+                "target1": snap.get("target1"),
+                "target2": snap.get("target2"),
+                "reason": r.explanation,
+            }
+        )
+    return out

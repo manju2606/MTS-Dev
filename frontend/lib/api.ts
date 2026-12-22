@@ -6990,3 +6990,12 @@ export const getResearchLtp = (t: string, symbols: string[]) =>
   agenticFetch<{ prices: Record<string, { ltp: number; pct_change: number | null; as_of: string | null }> }>(
     t, `/research/ltp?symbols=${encodeURIComponent(symbols.join(','))}`,
   )
+
+export type SavedCall = {
+  id: string; time: string; symbol: string; side: 'BUY' | 'SELL'; source: string
+  ltp_at_call: number | null; expected_price: number | null; expected_return_pct: number | null
+  ai_score: number | null; prob_up: number | null; prob_down: number | null
+  stop_loss: number | null; target1: number | null; target2: number | null; reason: string
+}
+export const getSavedCalls = (t: string, side: 'ALL' | 'BUY' | 'SELL') =>
+  agenticFetch<SavedCall[]>(t, `/calls?side=${side}&limit=200`)

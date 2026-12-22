@@ -3990,6 +3990,35 @@ export type LiquidityOrderFlowResult = {
   disclaimer: string
 }
 
+export type LiquidityIntelligenceResult = {
+  symbol: string
+  interval: '1d' | '1h'
+  signal: 'BUY' | 'SELL' | 'HOLD'
+  base_signal: 'BUY' | 'SELL' | 'HOLD'
+  confidence: number
+  entry_price: number
+  stop_loss: number
+  target: number
+  risk_reward_ratio: number
+  holding_period: string
+  explanation: string
+  confluence: {
+    score: number
+    direction: 'long' | 'short'
+    factors: { name: string; weight: number; present: boolean; detail: string }[]
+  }
+  gates: { name: string; passed: boolean; applies: boolean; detail: string }[]
+  volatility: { atr: number; atr_pct: number }
+  sizing: {
+    quantity: number
+    notional: number
+    risk_amount: number
+    risk_budget: number
+    capped_by_capital: boolean
+  } | null
+  disclaimer: string
+}
+
 async function liquidityGet<T>(token: string, path: string, params: Record<string, string>): Promise<T> {
   const qs = new URLSearchParams(params)
   const res = await fetch(`${BASE}/api/v1/liquidity-flow/${path}?${qs}`, { headers: authHeaders(token) })
@@ -3999,6 +4028,17 @@ async function liquidityGet<T>(token: string, path: string, params: Record<strin
 
 export const getLiquidityMtf = (token: string, symbol: string) =>
   liquidityGet<LiquidityMtfResult>(token, 'mtf', { symbol })
+
+export const getLiquidityIntelligence = (
+  token: string,
+  symbol: string,
+  interval: '1d' | '1h' = '1d',
+  capital?: number,
+) => {
+  const params: Record<string, string> = { symbol, interval }
+  if (capital && capital > 0) params.capital = String(capital)
+  return liquidityGet<LiquidityIntelligenceResult>(token, 'intelligence', params)
+}
 
 export const getLiquidityBacktest = (token: string, symbol: string, interval: '1d' | '1h' = '1d') =>
   liquidityGet<LiquidityBacktestResult>(token, 'backtest', { symbol, interval })
@@ -6708,5 +6748,107 @@ export async function getPerformanceCalls(
   if (days != null) params.set('days', String(days))
   const res = await fetch(`${BASE}/api/v1/performance/calls?${params}`, { headers: authHeaders(token) })
   if (!res.ok) throw new Error('Failed to fetch calls')
+  return res.json()
+}
+
+// ── NSE MCP dashboard (NSE's hosted MCP servers, proxied by the backend) ──────
+
+export type NseRule = { label: string; passed: boolean }
+
+export type NseTradeIdea = {
+  horizon: string
+  symbol: string
+  signal: 'BUY' | 'SELL' | 'HOLD'
+  confidence: number
+  entry_price: number | null
+  stop_loss: number | null
+  target: number | null
+  risk_reward_ratio: number | null
+  holding_period: string
+  explanation: string
+  rules: NseRule[]
+  pass_ratio: number
+}
+
+export type NseMover = {
+  symbol: string
+  ltp: number | null
+  pct_change: number | null
+  volume: number | null
+  traded_value: number | null
+}
+
+export type NseHorizonMeta = { key: string; label: string; side: 'BUY' | 'SELL'; holding_period: string }
+
+export type NseMarket = {
+  as_of: string | null
+  benchmarks: Record<string, { close: number; change_pct: number }>
+  live_benchmark: { name: string; last: number; change: number; percChange: number } | null
+  key_benchmarks: { name: string; last: number; change: number; percChange: number }[]
+  wrap_time: string | null
+  index_breadth: { up: number; down: number; unchanged: number; reading: string } | null
+  stock_breadth: { up: number; down: number; unchanged: number; up_pct: number; reading: string; stocks: number } | null
+  india_vix: { level: number | null; change_1d_pct: number | null; direction_1w: string | null; percentile_1y: number | null }
+  breadth_reading: string | null
+  valuation_nifty50: { pe: number | null; pe_percentile_2y: number | null; pb: number | null; div_yield_pct: number | null }
+}
+
+export type NseDashboard = {
+  generated_at: string
+  trade_date: string
+  disclaimer: string
+  market: NseMarket
+  movers: { gainers: NseMover[]; losers: NseMover[]; most_active_value: NseMover[] }
+  horizon_meta: NseHorizonMeta[]
+  horizons: Record<string, NseTradeIdea[]>
+  universe_size: number
+  warnings: string[]
+}
+
+export type NseStockSnapshot = {
+  symbol: string
+  ltp: number | null
+  open: number | null
+  high: number | null
+  low: number | null
+  prev_close: number | null
+  pct_change: number | null
+  volume: number | null
+  avg_volume: number | null
+  volume_vs_avg_pct: number | null
+  ma20: number | null
+  ma50: number | null
+  ma200: number | null
+  high52: number | null
+  low52: number | null
+  pos52: number | null
+  perf_1w: number | null
+  perf_1m: number | null
+  perf_6m: number | null
+  perf_1y: number | null
+  ann_vol_pct: number | null
+  quote_time: string | null
+}
+
+export type NseStockDetail = {
+  snapshot: NseStockSnapshot
+  evaluations: NseTradeIdea[]
+  disclaimer: string
+  warnings: string[]
+}
+
+export type NseDashboardResponse =
+  | { status: 'loading' }
+  | { status: 'ready'; stale: boolean; data: NseDashboard }
+
+export async function getNseMcpDashboard(token: string): Promise<NseDashboardResponse> {
+  const res = await fetch(`${BASE}/api/v1/nse-mcp/dashboard`, { headers: authHeaders(token) })
+  if (!res.ok) { const b = await res.json().catch(() => ({})); throw new Error((b as { detail?: string }).detail ?? 'Failed to load NSE MCP dashboard') }
+  return res.json()
+}
+
+export async function getNseMcpStock(token: string, symbol: string): Promise<NseStockDetail> {
+  const res = await fetch(`${BASE}/api/v1/nse-mcp/stocks/${encodeURIComponent(symbol)}`, { headers: authHeaders(token) })
+  if (!res.ok) { const b = await res.json().catch(() => ({})); throw new Error((b as { detail?: string }).detail ?? 'Failed to load stock') }
   return res.json()
 }

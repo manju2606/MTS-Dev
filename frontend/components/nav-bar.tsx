@@ -82,6 +82,7 @@ const NAV_GROUPS: NavGroup[] = [
     icon:  'barChart',
     roles: ['viewer', 'trader', 'admin'],
     items: [
+      { href: '/nse-mcp',        label: 'NSE MCP',        icon: 'database', desc: 'Live NSE data via MCP · intraday, BTST, swing, short & long-term screens' },
       // Gated by ENABLE_LIQUIDITY_AI (backend) / NEXT_PUBLIC_ENABLE_LIQUIDITY_AI (frontend).
       // Unset or "true" shows the item; "false" hides it.
       ...(process.env.NEXT_PUBLIC_ENABLE_LIQUIDITY_AI !== 'false'

@@ -38,6 +38,7 @@ from app.api.v1 import (
     mcx_silver_strategy,
     mcx_strategy_dashboard,
     ml_api,
+    nse_mcp,
     notifications,
     options,
     org_api,
@@ -101,6 +102,7 @@ router.include_router(notifications.router)
 router.include_router(tax_report.router)
 router.include_router(audit_api.router)
 router.include_router(options.router)
+router.include_router(nse_mcp.router)
 router.include_router(calendar.router)
 router.include_router(custom_screener.router)
 router.include_router(golden_egg.router)

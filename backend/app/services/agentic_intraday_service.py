@@ -1,0 +1,148 @@
+"""Intraday entries for the paper engine, from the intraday signal functions.
+
+Bars are 5-minute candles from yfinance (SYMBOL.NS). Only closed candles are used. The live
+price comes from the simulated NSE quote, used for the fill. Entries are paper only and pass
+through the same risk checks as every other entry (svc.place_entry).
+
+Guards:
+- The signal price and the live price must agree within MAX_DRIFT_PCT, because the bars are
+  delayed and a stale signal must not open a trade at a different price.
+- One intraday entry per symbol per day.
+- Every signal is logged with its evidence, whether or not it becomes an order.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.domain.services.intraday import signals as S
+from app.services import agentic_paper_scanner as scanner
+from app.services import agentic_paper_service as svc
+from app.services.agentic_paper_service import Candidate
+
+IST = ZoneInfo("Asia/Kolkata")
+D = Decimal
+MAX_DRIFT_PCT = 0.5
+BAR_INTERVAL = "5m"
+BAR_PERIOD = "5d"
+CONCURRENCY = 4
+
+
+def _closed_only_rows(df) -> list:
+    """Drop the last row if its candle is still forming."""
+    if len(df) == 0:
+        return []
+    last_start = df.index[-1]
+    now = datetime.now(IST)
+    if last_start.tzinfo is None:
+        now = now.replace(tzinfo=None)
+    rows = df.iloc[:-1] if last_start + _bar_len() > now else df
+    return list(rows.itertuples())
+
+
+def _bar_len():
+    from datetime import timedelta
+
+    return timedelta(minutes=5)
+
+
+def _fetch_sync(symbol: str) -> list[S.Bar]:
+    import yfinance as yf
+
+    df = yf.Ticker(f"{symbol}.NS").history(
+        period=BAR_PERIOD, interval=BAR_INTERVAL, auto_adjust=False
+    )
+    rows = _closed_only_rows(df)
+    return [
+        S.Bar(float(r.Open), float(r.High), float(r.Low), float(r.Close), float(r.Volume))
+        for r in rows
+    ]
+
+
+async def fetch_bars(symbol: str) -> list[S.Bar]:
+    return await asyncio.to_thread(_fetch_sync, symbol)
+
+
+def _drift_pct(signal_price: float, live: Decimal) -> float:
+    return abs(float(live) - signal_price) / signal_price * 100
+
+
+def _target2(entry: Decimal, target: Decimal, side: str) -> Decimal:
+    """Second target at 1.5 times the distance of the first from entry."""
+    distance = target - entry
+    return entry + distance * D("1.5")
+
+
+async def intraday_entries(db: AsyncSession, p, symbols: list[str], *, cfg=None) -> list[dict]:
+    """Evaluate intraday signals on each symbol and place the valid ones as paper entries."""
+    from app.domain.services.agentic_paper.config import AgentConfig
+
+    cfg = cfg or AgentConfig()
+    day = datetime.now(IST).date().isoformat()
+    sem = asyncio.Semaphore(CONCURRENCY)
+
+    async def one(sym: str):
+        async with sem:
+            try:
+                return sym, await fetch_bars(sym), None
+            except Exception as exc:
+                return sym, [], str(exc)[:160]
+
+    fetched = await asyncio.gather(*(one(s) for s in symbols))
+    results: list[dict] = []
+    entered_today: set[str] = set()
+    for sym, bars, err in fetched:
+        if err:
+            await svc.log_activity(db, "intraday", "BARS_UNAVAILABLE", sym, {"error": err})
+            continue
+        for sig in S.evaluate_all(bars):
+            if sym in entered_today:
+                break  # one intraday entry per symbol per day
+            key = f"intraday:{sym}:{day}"
+            quote = await scanner.nse_quote(sym)
+            evidence = {
+                "strategy": sig.strategy,
+                "side": sig.side,
+                "entry": sig.entry,
+                "stop": sig.stop,
+                "target": sig.target,
+                **sig.evidence,
+            }
+            if quote is None or quote.ltp is None:
+                await svc.log_activity(db, "intraday", "SIGNAL_NO_QUOTE", sym, evidence)
+                continue
+            drift = _drift_pct(sig.entry, quote.ltp)
+            if drift > MAX_DRIFT_PCT:
+                await svc.log_activity(
+                    db, "intraday", "SIGNAL_STALE", sym, {**evidence, "drift_pct": round(drift, 3)}
+                )
+                continue
+            entry = D(str(sig.entry))
+            cand = Candidate(
+                symbol=sym,
+                sector="UNKNOWN",
+                side=sig.side,
+                product="MIS",
+                strategy="INTRADAY",
+                entry=entry,
+                stop_loss=D(str(sig.stop)),
+                target1=D(str(sig.target)),
+                target2=_target2(entry, D(str(sig.target)), sig.side),
+                quote=quote,
+                idempotency_key=key,
+            )
+            res = await svc.place_entry(db, p, cand, cfg=cfg)
+            if res.get("status") in ("FILLED", "PARTIAL"):
+                entered_today.add(sym)
+            await svc.log_activity(
+                db, "intraday", "SIGNAL_EVALUATED", sym, {**evidence, "result": str(res)[:300]}
+            )
+            results.append(
+                {"symbol": sym, "strategy": sig.strategy, "side": sig.side, "result": res}
+            )
+    return results

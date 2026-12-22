@@ -21,6 +21,7 @@ from app.infra.db.agentic_paper_models import (
     ScannerRunORM,
 )
 from app.services import agentic_insights_service as insights
+from app.services import agentic_mtf_service as mtf
 from app.services import agentic_paper_scanner as scanner
 from app.services import agentic_paper_service as svc
 from app.services import agentic_regime_service as regime_svc
@@ -657,3 +658,11 @@ async def regime_refresh(db: DBSession) -> dict:
     out = await regime_svc.refresh(db)
     await db.commit()
     return out
+
+
+@router.get("/mtf/{symbol}")
+async def multi_timeframe(symbol: str) -> dict:
+    """Alignment across weekly, daily, hourly, 15-minute and 5-minute bars for one stock."""
+    if not symbol.replace("-", "").replace("&", "").isalnum():
+        raise HTTPException(status_code=422, detail="invalid symbol")
+    return await mtf.analyse_symbol(symbol)

@@ -7063,3 +7063,18 @@ export type Regime = {
 }
 export const getRegimeCurrent = (t: string) => agenticFetch<Regime | { detail: string }>(t, '/regime/current')
 export const getRegimeHistory = (t: string, days = 60) => agenticFetch<Regime[]>(t, `/regime/history?days=${days}`)
+
+// Multi-timeframe alignment for one NSE stock (closed candles only; observed data, not a forecast).
+export type MtfFrame = {
+  status: 'ok' | 'incomplete' | 'missing'; bars?: number; score?: number | null; trend?: string
+  rsi14?: number | null; adx14?: number | null; macd_hist?: number | null; atr14_pct?: number | null
+  momentum_10_pct?: number | null; support_20?: number; resistance_20?: number; breakout?: string
+  relative_volume?: number | null
+}
+export type MtfAnalysis = {
+  symbol: string; alignment_score: number | null; label: 'bullish' | 'bearish' | 'mixed' | 'insufficient_data'
+  weights: Record<string, number>; weight_used: number; excluded_timeframes: string[]; incomplete: boolean
+  timeframes: Record<string, MtfFrame>; source: string; as_of: string
+}
+export const getMultiTimeframe = (t: string, symbol: string) =>
+  agenticFetch<MtfAnalysis>(t, `/mtf/${encodeURIComponent(symbol)}`)

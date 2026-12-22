@@ -11,6 +11,8 @@ import {
   getInsightsQuality,
   getRegimeCurrent,
   getRegimeHistory,
+  getMultiTimeframe,
+  type MtfAnalysis,
   type Regime,
   setInsightsSetting,
   type Allocation,
@@ -19,9 +21,10 @@ import {
   type Optimizer,
 } from '@/lib/api'
 
-type Tab = 'regime' | 'missed' | 'quality' | 'allocation' | 'optimizer'
+type Tab = 'regime' | 'mtf' | 'missed' | 'quality' | 'allocation' | 'optimizer'
 const TABS: { id: Tab; label: string }[] = [
   { id: 'regime', label: 'Market regime' },
+  { id: 'mtf', label: 'Multi-timeframe' },
   { id: 'missed', label: 'Missed opportunities' },
   { id: 'quality', label: 'Decision quality' },
   { id: 'allocation', label: 'Capital allocation' },
@@ -100,6 +103,77 @@ function RegimeTab({ token }: { token: string }) {
               </div>
             </div>
           )}
+        </div>
+      )}
+    </Panel>
+  )
+}
+
+const TF_ORDER = ['1W', '1D', '1H', '15m', '5m']
+
+function MtfTab({ token }: { token: string }) {
+  const [symbol, setSymbol] = useState('RELIANCE')
+  const [data, setData] = useState<MtfAnalysis | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const run = useCallback(() => {
+    if (!symbol.trim()) return
+    setBusy(true); setErr('')
+    getMultiTimeframe(token, symbol.trim())
+      .then(setData)
+      .catch(e => { setErr(e instanceof Error ? e.message : 'Failed to analyse'); setData(null) })
+      .finally(() => setBusy(false))
+  }, [token, symbol])
+  useEffect(() => { run() }, [run])
+  return (
+    <Panel
+      title="Multi-timeframe alignment"
+      note="Weekly 20%, daily 25%, hourly 20%, 15-minute 20%, 5-minute 15%. Uses closed candles only. Observed data, not a forecast."
+    >
+      <form className="mb-3 flex items-center gap-2 text-xs" onSubmit={e => { e.preventDefault(); run() }}>
+        <input value={symbol} onChange={e => setSymbol(e.target.value.toUpperCase())}
+          className="w-40 rounded border px-2 py-1" placeholder="NSE symbol" />
+        <button type="submit" disabled={busy} className="rounded bg-blue-600 px-3 py-1 text-white disabled:opacity-50">
+          {busy ? 'Analysing…' : 'Analyse'}
+        </button>
+      </form>
+      {err && <p className="text-sm text-red-600">{err}</p>}
+      {data && (
+        <div className="space-y-3 text-xs">
+          <div className="flex flex-wrap items-baseline gap-4">
+            <div className="text-base font-semibold capitalize">{data.label.replace('_', ' ')}</div>
+            <div>Alignment score {data.alignment_score === null ? '—' : data.alignment_score.toFixed(2)}</div>
+            <div className="text-gray-500">Weight used {(data.weight_used * 100).toFixed(0)}%</div>
+            {data.incomplete && <div className="text-amber-700">Excluded: {data.excluded_timeframes.join(', ')} (not enough closed candles)</div>}
+          </div>
+          <table className="w-full text-left">
+            <thead className="text-gray-500"><tr>
+              <th className="p-1">Timeframe</th><th className="p-1">Weight</th><th className="p-1">Trend</th><th className="p-1">Score</th>
+              <th className="p-1">RSI</th><th className="p-1">ADX</th><th className="p-1">MACD hist</th><th className="p-1">ATR %</th>
+              <th className="p-1">Breakout</th><th className="p-1">Rel. volume</th>
+            </tr></thead>
+            <tbody>
+              {TF_ORDER.map(tf => {
+                const f = data.timeframes[tf]
+                if (!f) return null
+                return (
+                  <tr key={tf} className="border-t border-gray-100 dark:border-gray-800">
+                    <td className="p-1 font-medium">{tf}</td>
+                    <td className="p-1">{((data.weights[tf] ?? 0) * 100).toFixed(0)}%</td>
+                    <td className="p-1">{f.status !== 'ok' ? `not enough data (${f.bars ?? 0} bars)` : f.trend}</td>
+                    <td className="p-1">{f.score ?? '—'}</td>
+                    <td className="p-1">{num(f.rsi14, 1)}</td>
+                    <td className="p-1">{num(f.adx14, 1)}</td>
+                    <td className="p-1">{num(f.macd_hist, 3)}</td>
+                    <td className="p-1">{num(f.atr14_pct, 2)}</td>
+                    <td className="p-1">{f.breakout?.replace(/_/g, ' ') ?? '—'}</td>
+                    <td className="p-1">{num(f.relative_volume, 2)}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          <p className="text-gray-400">{data.source} · as of {data.as_of} IST</p>
         </div>
       )}
     </Panel>
@@ -391,6 +465,7 @@ export default function InsightsView() {
           ))}
         </nav>
         {token && tab === 'regime' && <RegimeTab token={token} />}
+        {token && tab === 'mtf' && <MtfTab token={token} />}
         {token && tab === 'missed' && <MissedTab token={token} />}
         {token && tab === 'quality' && <QualityTab token={token} />}
         {token && tab === 'allocation' && <AllocationTab token={token} />}

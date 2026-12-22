@@ -9,6 +9,9 @@ import {
   getInsightsMissed,
   getInsightsOptimizer,
   getInsightsQuality,
+  getRegimeCurrent,
+  getRegimeHistory,
+  type Regime,
   setInsightsSetting,
   type Allocation,
   type DecisionQuality,
@@ -16,8 +19,9 @@ import {
   type Optimizer,
 } from '@/lib/api'
 
-type Tab = 'missed' | 'quality' | 'allocation' | 'optimizer'
+type Tab = 'regime' | 'missed' | 'quality' | 'allocation' | 'optimizer'
 const TABS: { id: Tab; label: string }[] = [
+  { id: 'regime', label: 'Market regime' },
   { id: 'missed', label: 'Missed opportunities' },
   { id: 'quality', label: 'Decision quality' },
   { id: 'allocation', label: 'Capital allocation' },
@@ -38,6 +42,67 @@ function Panel({ title, note, children }: { title: string; note?: string; childr
       {note && <p className="mt-1 text-xs text-gray-500">{note}</p>}
       <div className="mt-3">{children}</div>
     </section>
+  )
+}
+
+const TREND_LABEL: Record<string, string> = {
+  strong_bullish: 'Strong bullish', weak_bullish: 'Weak bullish', strong_bearish: 'Strong bearish',
+  weak_bearish: 'Weak bearish', sideways: 'Sideways', uncertain: 'Uncertain',
+}
+const VOL_LABEL: Record<string, string> = {
+  high_volatility: 'High volatility', low_volatility: 'Low volatility',
+  volatility_expansion: 'Volatility expansion', volatility_contraction: 'Volatility contraction',
+  normal_volatility: 'Normal volatility',
+}
+
+function RegimeTab({ token }: { token: string }) {
+  const [now, setNow] = useState<Regime | null>(null)
+  const [hist, setHist] = useState<Regime[]>([])
+  const [note, setNote] = useState('')
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    getRegimeCurrent(token).then(r => {
+      if ('trend' in r) setNow(r); else setNote(r.detail)
+    }).catch(e => setErr(e instanceof Error ? e.message : 'Failed to load'))
+    getRegimeHistory(token, 60).then(setHist).catch(() => setHist([]))
+  }, [token])
+  return (
+    <Panel
+      title="Market regime"
+      note="Classified from observed daily bars of Nifty, Bank Nifty and India VIX. These describe the market now; they are not forecasts. Suggested strategy types are hints only, and no risk limit changes automatically."
+    >
+      {err && <p className="text-sm text-red-600">{err}</p>}
+      {!now && !err && <p className="text-sm text-gray-500">{note || 'Loading…'}</p>}
+      {now && (
+        <div className="space-y-3 text-xs">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <div className="rounded border p-3"><div className="text-gray-500">Trend</div><div className="text-base font-semibold">{TREND_LABEL[now.trend] ?? now.trend}</div></div>
+            <div className="rounded border p-3"><div className="text-gray-500">Volatility</div><div className="text-base font-semibold">{VOL_LABEL[now.volatility] ?? now.volatility}</div></div>
+            <div className="rounded border p-3"><div className="text-gray-500">Confidence</div><div className="text-base font-semibold capitalize">{now.confidence}</div></div>
+          </div>
+          <p className="text-gray-600">{now.volatility_note}</p>
+          <p>Suggested strategy types: {now.strategy_hints.length ? now.strategy_hints.join(', ') : 'none (no clear regime)'}</p>
+          <details className="text-gray-500">
+            <summary className="cursor-pointer">Evidence (as of {now.as_of}, computed {now.computed_at} IST)</summary>
+            <pre className="mt-2 overflow-x-auto">{JSON.stringify(now.evidence, null, 2)}</pre>
+          </details>
+          <p className="text-gray-400">{now.source}</p>
+          {hist.length > 0 && (
+            <div>
+              <div className="mb-1 mt-2 font-medium">Last {hist.length} sessions</div>
+              <div className="flex flex-wrap gap-1">
+                {[...hist].reverse().map(h => (
+                  <span key={h.as_of} title={`${h.as_of}: ${TREND_LABEL[h.trend] ?? h.trend}, ${VOL_LABEL[h.volatility] ?? h.volatility}`}
+                    className={`rounded px-1.5 py-0.5 text-[10px] ${h.trend.includes('bullish') ? 'bg-green-100 text-green-800' : h.trend.includes('bearish') ? 'bg-red-100 text-red-800' : h.trend === 'uncertain' ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 text-gray-700'}`}>
+                    {h.as_of.slice(5)}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </Panel>
   )
 }
 
@@ -293,7 +358,7 @@ export default function InsightsView() {
   const router = useRouter()
   const [token, setToken] = useState('')
   const [isAdmin, setIsAdmin] = useState(false)
-  const [tab, setTab] = useState<Tab>('missed')
+  const [tab, setTab] = useState<Tab>('regime')
   const [loadedAt, setLoadedAt] = useState<string>('')
 
   useEffect(() => {
@@ -325,6 +390,7 @@ export default function InsightsView() {
             </button>
           ))}
         </nav>
+        {token && tab === 'regime' && <RegimeTab token={token} />}
         {token && tab === 'missed' && <MissedTab token={token} />}
         {token && tab === 'quality' && <QualityTab token={token} />}
         {token && tab === 'allocation' && <AllocationTab token={token} />}

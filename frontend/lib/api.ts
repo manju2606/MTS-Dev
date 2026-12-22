@@ -7054,3 +7054,12 @@ export const setInsightsSetting = (t: string, key: string, applied: boolean) =>
   agenticFetch<{ key: string; applied: boolean }>(t, '/insights/settings', {
     method: 'POST', body: JSON.stringify({ key, applied }),
   })
+
+// Market regime: rule-based classification from daily index bars (observed data, not a forecast).
+export type Regime = {
+  as_of: string; trend: string; volatility: string; confidence: 'high' | 'medium' | 'low'
+  strategy_hints: string[]; volatility_note: string; evidence: Record<string, unknown>
+  computed_at: string; source: string
+}
+export const getRegimeCurrent = (t: string) => agenticFetch<Regime | { detail: string }>(t, '/regime/current')
+export const getRegimeHistory = (t: string, days = 60) => agenticFetch<Regime[]>(t, `/regime/history?days=${days}`)

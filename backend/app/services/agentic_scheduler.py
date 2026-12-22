@@ -23,6 +23,7 @@ from app.services import agentic_model_service as ms
 from app.services import agentic_notifications as notify
 from app.services import agentic_paper_scanner as scanner
 from app.services import agentic_paper_service as svc
+from app.services import agentic_regime_service as regime_svc
 
 log = structlog.get_logger()
 IST = ZoneInfo("Asia/Kolkata")
@@ -36,6 +37,28 @@ def _today() -> date:
 async def _engine_active(db) -> bool:
     p = await svc.get_or_create_portfolio(db)
     return not (p.paused or p.emergency_stop)
+
+
+async def job_regime() -> None:
+    """Before the open: classify the market regime from daily index bars and store it."""
+    if not is_trading_day(_today()):
+        return
+    async with AsyncSessionLocal() as db:
+        out = await regime_svc.refresh(db)
+        latest = out["latest"] or {}
+        await svc.log_activity(
+            db,
+            "regime",
+            "REGIME_CLASSIFIED",
+            None,
+            {
+                "days_stored": out["days_stored"],
+                "trend": latest.get("trend"),
+                "volatility": latest.get("volatility"),
+                "confidence": latest.get("confidence"),
+            },
+        )
+        await db.commit()
 
 
 async def job_pre_market() -> None:
@@ -292,6 +315,14 @@ def _always_gate() -> tuple[bool, str]:
 
 
 AGENT_JOBS: list[dict] = [
+    {
+        "id": "agentic_regime",
+        "label": "Market regime (from index bars)",
+        "schedule": "Mon-Fri 08:50",
+        "func": lambda: job_regime(),
+        "gate": _trading_day_gate,
+        "trigger": dict(day_of_week="mon-fri", hour=8, minute=50),
+    },
     {
         "id": "agentic_pre_market",
         "label": "Pre-market check",

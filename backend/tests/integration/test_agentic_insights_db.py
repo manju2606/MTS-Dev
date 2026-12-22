@@ -33,8 +33,14 @@ async def test_defaults_when_nothing_applied():
 async def test_applied_setting_changes_effective_config():
     await _reset()
     async with Session() as db:
-        db.add(AgentSettingORM(key="scan_min_ai_score", value={"v": "80"}, applied=True,
-                               updated_at=insights._ist_now()))
+        db.add(
+            AgentSettingORM(
+                key="scan_min_ai_score",
+                value={"v": "80"},
+                applied=True,
+                updated_at=insights._ist_now(),
+            )
+        )
         await db.commit()
     async with Session() as db:
         cfg = await insights.effective_config(db)
@@ -65,13 +71,16 @@ async def test_unknown_setting_is_refused():
             await insights.set_setting(db, "fees", True)
 
 
-async def test_optimizer_lists_every_tunable_with_default_and_switch_state():
+async def test_optimizer_lists_every_tunable_with_default_and_switch():
     await _reset()
     async with Session() as db:
         out = await insights.optimizer(db)
     keys = {s["key"]: s for s in out["settings"]}
     assert set(keys) == {
-        "scan_min_ai_score", "btst_min_ai_score", "btst_min_probability_up", "max_risk_per_trade_pct"
+        "scan_min_ai_score",
+        "btst_min_ai_score",
+        "btst_min_probability_up",
+        "max_risk_per_trade_pct",
     }
     assert all(s["applied"] is False for s in keys.values())
     assert keys["scan_min_ai_score"]["current"] == keys["scan_min_ai_score"]["default"]

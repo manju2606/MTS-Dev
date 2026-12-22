@@ -7,9 +7,7 @@ CFG = AgentConfig()
 
 
 def test_overrides_change_only_the_named_settings_and_keep_guards():
-    out = tuning.apply_overrides(
-        CFG, {"scan_min_ai_score": "80", "max_risk_per_trade_pct": "0.25"}
-    )
+    out = tuning.apply_overrides(CFG, {"scan_min_ai_score": "80", "max_risk_per_trade_pct": "0.25"})
     assert out.scan_min_ai_score == 80
     assert out.limits.max_risk_per_trade_pct == Decimal("0.25")
     assert out.btst_min_ai_score == CFG.btst_min_ai_score

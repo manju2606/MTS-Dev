@@ -367,3 +367,16 @@ class AgentSettingORM(Base):
     value: Mapped[dict] = mapped_column(JSONB, nullable=False)
     applied: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=ist_now)
+
+
+class MarketRegimeORM(Base):
+    """One row per trading day: the rule-based regime from Nifty, Bank Nifty and India VIX."""
+
+    __tablename__ = "market_regime_history"
+
+    as_of: Mapped[date] = mapped_column(Date, primary_key=True)
+    trend: Mapped[str] = mapped_column(String(20), nullable=False)
+    volatility: Mapped[str] = mapped_column(String(30), nullable=False)
+    confidence: Mapped[str] = mapped_column(String(8), nullable=False)
+    evidence: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    computed_at: Mapped[datetime] = mapped_column(DateTime, default=ist_now)

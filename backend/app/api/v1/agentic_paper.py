@@ -23,6 +23,7 @@ from app.infra.db.agentic_paper_models import (
 from app.services import agentic_insights_service as insights
 from app.services import agentic_paper_scanner as scanner
 from app.services import agentic_paper_service as svc
+from app.services import agentic_regime_service as regime_svc
 
 router = APIRouter(prefix="/agentic-paper", tags=["agentic-paper"])
 _admin = Depends(require_role(UserRole.ADMIN))
@@ -634,5 +635,25 @@ async def insights_set_setting(body: SettingBody, db: DBSession) -> dict:
         out = await insights.set_setting(db, body.key, body.applied)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await db.commit()
+    return out
+
+
+@router.get("/regime/current", dependencies=[Depends(_enabled)])
+async def regime_current(db: DBSession) -> dict:
+    row = await regime_svc.current(db)
+    return row or {
+        "detail": "No regime classified yet. It is computed before the open each trading day."
+    }
+
+
+@router.get("/regime/history", dependencies=[Depends(_enabled)])
+async def regime_history(db: DBSession, days: int = Query(60, ge=1, le=366)) -> list[dict]:
+    return await regime_svc.recent(db, days)
+
+
+@router.post("/regime/refresh", dependencies=[Depends(_enabled), _admin])
+async def regime_refresh(db: DBSession) -> dict:
+    out = await regime_svc.refresh(db)
     await db.commit()
     return out

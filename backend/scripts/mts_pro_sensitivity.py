@@ -25,8 +25,8 @@ def collect(sessions: dict[str, Any]) -> dict[str, list[tuple[str, list, int, An
     """Per agent: (day, bars, index, signal, fill_index) for the first signal per stock per day."""
     out: dict[str, list] = defaultdict(list)
     for agent, fn in AGENTS.items():
-        for _sym, data in sessions.items():
-            for _day, (bars, last_entry, first) in data.items():
+        for sym, data in sessions.items():
+            for day, (bars, last_entry, first) in data.items():
                 if last_entry < 0:
                     continue
                 for t in range(max(first, 1), last_entry + 1):

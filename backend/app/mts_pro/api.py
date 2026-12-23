@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query
 
@@ -36,19 +37,25 @@ async def snapshot(_user: CurrentUser) -> dict:
 
 
 @router.post("/backtests")
-async def start_backtest(_user: CurrentUser) -> dict:
-    """Start a five-minute, 60-day replay of the six agents. If one is already running, return it,
-    so repeated clicks do not start duplicate runs."""
-    current = await backtest_runner.get()
+async def start_backtest(
+    _user: CurrentUser,
+    horizon: Literal["intraday", "daily"] = "intraday",
+) -> dict:
+    """Start a backtest: intraday (five-minute, 60 days) or daily (BTST and swing, five years).
+    If a run for that horizon is in progress, return it, so repeated clicks do not duplicate it."""
+    current = await backtest_runner.get(horizon=horizon)
     if current and current["status"] == "RUNNING":
         return {"id": current["id"], "status": "RUNNING", "already_running": True}
-    run_id = await backtest_runner.start()
+    run_id = await backtest_runner.start(horizon)
     return {"id": str(run_id), "status": "RUNNING", "already_running": False}
 
 
 @router.get("/backtests/latest")
-async def latest_backtest(_user: CurrentUser) -> dict:
-    run = await backtest_runner.get()
+async def latest_backtest(
+    _user: CurrentUser,
+    horizon: Literal["intraday", "daily"] = "intraday",
+) -> dict:
+    run = await backtest_runner.get(horizon=horizon)
     if run is None:
         raise HTTPException(status_code=404, detail="No backtest has been run yet.")
     return run

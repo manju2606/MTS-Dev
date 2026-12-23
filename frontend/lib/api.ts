@@ -7449,8 +7449,8 @@ export const getMtsProSnapshot = (t: string) => mtsProFetch<MtsProSnapshot>(t, '
 
 // MTS PRO backtest runs: five-minute, last 60 days (data source limit).
 export type MtsProBacktestTrade = {
-  agent: string; symbol: string; day: string; side: string; fill: number; exit: number
-  outcome: string; r_net: number; pnl_inr: number
+  agent: string; symbol: string; day: string; side?: string; fill: number; exit: number
+  exit_day?: string; outcome: string; r_net: number; pnl_inr: number
 }
 export type MtsProBacktestAgent = {
   trades: number; win_rate_pct: number | null; expectancy_r: number | null; expectancy_gross_r?: number
@@ -7458,13 +7458,15 @@ export type MtsProBacktestAgent = {
   enough_sample: boolean
 }
 export type MtsProBacktest = {
-  id: string; status: 'RUNNING' | 'DONE' | 'FAILED'; error: string | null; created_at: string; finished_at: string | null
+  id: string; horizon: 'intraday' | 'daily'; status: 'RUNNING' | 'DONE' | 'FAILED'; error: string | null
+  created_at: string; finished_at: string | null
   interval: string; lookback_days: number; symbols: number; days: number; first_day: string | null; last_day: string | null
   cost_pct_round_trip: number; risk_per_trade_inr: number
   summary: Record<string, MtsProBacktestAgent>
   trades: MtsProBacktestTrade[]
   note: string
 }
-export const getMtsProBacktestLatest = (t: string) => mtsProFetch<MtsProBacktest>(t, '/backtests/latest')
-export const startMtsProBacktest = (t: string) =>
-  mtsProFetch<{ id: string; status: string; already_running: boolean }>(t, '/backtests', { method: 'POST' })
+export const getMtsProBacktestLatest = (t: string, horizon: 'intraday' | 'daily') =>
+  mtsProFetch<MtsProBacktest>(t, `/backtests/latest?horizon=${horizon}`)
+export const startMtsProBacktest = (t: string, horizon: 'intraday' | 'daily') =>
+  mtsProFetch<{ id: string; status: string; already_running: boolean }>(t, `/backtests?horizon=${horizon}`, { method: 'POST' })

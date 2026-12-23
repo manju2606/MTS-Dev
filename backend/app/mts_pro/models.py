@@ -59,6 +59,7 @@ class MtsProBacktest(MtsProBase):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     status: Mapped[str] = mapped_column(String(12), nullable=False)  # RUNNING | DONE | FAILED
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    horizon: Mapped[str] = mapped_column(String(12), nullable=False, default="intraday")
     interval: Mapped[str] = mapped_column(String(8), nullable=False)
     lookback_days: Mapped[int] = mapped_column(Integer, nullable=False)
     symbols: Mapped[int] = mapped_column(Integer, nullable=False)

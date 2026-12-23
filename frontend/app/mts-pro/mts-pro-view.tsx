@@ -71,7 +71,7 @@ function EquityCurve({ trades }: { trades: MtsProBacktest['trades'] }) {
   )
 }
 
-function BacktestDashboard({ token }: { token: string }) {
+function BacktestDashboard({ token, horizon }: { token: string; horizon: 'intraday' | 'daily' }) {
   const [run, setRun] = useState<MtsProBacktest | null>(null)
   const [agentFilter, setAgentFilter] = useState<string>('ALL')
   const [busy, setBusy] = useState(false)
@@ -79,22 +79,22 @@ function BacktestDashboard({ token }: { token: string }) {
 
   useEffect(() => {
     if (!token) return
-    getMtsProBacktestLatest(token).then(setRun).catch(() => setRun(null))
-  }, [token])
+    getMtsProBacktestLatest(token, horizon).then(setRun).catch(() => setRun(null))
+  }, [token, horizon])
 
   useEffect(() => {
     if (!run || run.status !== 'RUNNING') return
-    const id = setInterval(() => getMtsProBacktestLatest(token).then(setRun).catch(() => undefined), 15_000)
+    const id = setInterval(() => getMtsProBacktestLatest(token, horizon).then(setRun).catch(() => undefined), 15_000)
     return () => clearInterval(id)
-  }, [run, token])
+  }, [run, token, horizon])
 
   const start = async () => {
     setBusy(true)
     setMsg('')
     try {
-      const r = await startMtsProBacktest(token)
+      const r = await startMtsProBacktest(token, horizon)
       setMsg(r.already_running ? 'A backtest is already running.' : 'Backtest started. It takes several minutes.')
-      setRun(await getMtsProBacktestLatest(token))
+      setRun(await getMtsProBacktestLatest(token, horizon))
     } catch (e) {
       setMsg(e instanceof Error ? e.message : 'Could not start the backtest')
     } finally {
@@ -109,10 +109,13 @@ function BacktestDashboard({ token }: { token: string }) {
     <section className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-sm font-semibold">Backtest: five-minute bars, last 60 days</h2>
+          <h2 className="text-sm font-semibold">
+            {horizon === 'intraday' ? 'Intraday backtest: five-minute bars, last 60 days' : 'BTST and swing backtest: daily bars, five years'}
+          </h2>
           <p className="text-xs text-gray-500">
-            Six months of five-minute data is not available from the current source, so the window is 60 days. Costs are included.
-            P&amp;L is in rupees at the live risk per trade (₹400).
+            {horizon === 'intraday'
+              ? 'Six months of five-minute data is not available from the current source, so the window is 60 days. Costs included. P&L in rupees at ₹400 risk per trade.'
+              : 'Fixed BTST and swing rules, fills at the next open, one position per stock. Costs included. P&L in rupees at ₹400 risk per trade.'}
           </p>
         </div>
         <button onClick={start} disabled={busy || run?.status === 'RUNNING'}
@@ -174,7 +177,7 @@ function BacktestDashboard({ token }: { token: string }) {
                       {trades.map((t, i) => (
                         <tr key={`${t.day}-${t.agent}-${t.symbol}-${i}`} className="border-t border-gray-100 dark:border-gray-800">
                           <td className="p-1">{t.day}</td><td className="p-1">{t.agent}</td><td className="p-1 font-medium">{t.symbol}</td>
-                          <td className="p-1">{t.side}</td><td className="p-1">{t.fill}</td><td className="p-1">{t.exit}</td>
+                          <td className="p-1">{t.side ?? 'BUY'}</td><td className="p-1">{t.fill}</td><td className="p-1">{t.exit}{t.exit_day ? ` (${t.exit_day})` : ''}</td>
                           <td className="p-1">{t.outcome}</td><td className="p-1">{t.r_net}</td>
                           <td className={`p-1 ${t.pnl_inr < 0 ? 'text-red-600' : 'text-emerald-600'}`}>{money(t.pnl_inr)}</td>
                         </tr>
@@ -311,7 +314,8 @@ export default function MtsProView() {
           </section>
         )}
 
-        {token && <BacktestDashboard token={token} />}
+        {token && <BacktestDashboard token={token} horizon="intraday" />}
+        {token && <BacktestDashboard token={token} horizon="daily" />}
 
         <section className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
           <h2 className="text-sm font-semibold">Recent trades</h2>

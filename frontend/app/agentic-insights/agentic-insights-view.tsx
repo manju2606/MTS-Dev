@@ -71,7 +71,7 @@ const VOL_LABEL: Record<string, string> = {
   normal_volatility: 'Normal volatility',
 }
 
-function RegimeTab({ token }: { token: string }) {
+export function RegimeTab({ token }: { token: string }) {
   const [now, setNow] = useState<Regime | null>(null)
   const [hist, setHist] = useState<Regime[]>([])
   const [note, setNote] = useState('')
@@ -124,7 +124,7 @@ function RegimeTab({ token }: { token: string }) {
 
 const TF_ORDER = ['1W', '1D', '1H', '15m', '5m']
 
-function MtfTab({ token }: { token: string }) {
+export function MtfTab({ token }: { token: string }) {
   const [symbol, setSymbol] = useState('RELIANCE')
   const [data, setData] = useState<MtfAnalysis | null>(null)
   const [busy, setBusy] = useState(false)
@@ -198,7 +198,7 @@ const SIGNAL_LABEL: Record<string, string> = {
   relative_strength: 'Relative strength vs Nifty', breakout_prep: 'Breakout preparation',
 }
 
-function EarlyTab({ token }: { token: string }) {
+export function EarlyTab({ token }: { token: string }) {
   const [symbol, setSymbol] = useState('RELIANCE')
   const [data, setData] = useState<EarlyOpportunity | null>(null)
   const [busy, setBusy] = useState(false)
@@ -271,7 +271,7 @@ function StatsRow({ label, s }: { label: string; s: WinRateStats }) {
   )
 }
 
-function WinRateTab({ token }: { token: string }) {
+export function WinRateTab({ token }: { token: string }) {
   const [data, setData] = useState<WinRateReport | null>(null)
   const [err, setErr] = useState('')
   const [loadedAt, setLoadedAt] = useState('')
@@ -321,7 +321,7 @@ function WinRateTab({ token }: { token: string }) {
   )
 }
 
-function ModelsTab({ token, isAdmin }: { token: string; isAdmin: boolean }) {
+export function ModelsTab({ token, isAdmin }: { token: string; isAdmin: boolean }) {
   const [horizon, setHorizon] = useState<'daily' | 'weekly' | 'monthly'>('daily')
   const [rows, setRows] = useState<ModelRow[]>([])
   const [drift, setDrift] = useState<DriftReport | null>(null)
@@ -427,7 +427,7 @@ function ModelsTab({ token, isAdmin }: { token: string; isAdmin: boolean }) {
   )
 }
 
-function MissedTab({ token }: { token: string }) {
+export function MissedTab({ token }: { token: string }) {
   const [data, setData] = useState<MissedOpportunities | null>(null)
   const [err, setErr] = useState('')
   const [days, setDays] = useState(7)
@@ -487,7 +487,7 @@ function MissedTab({ token }: { token: string }) {
   )
 }
 
-function QualityTab({ token }: { token: string }) {
+export function QualityTab({ token }: { token: string }) {
   const [data, setData] = useState<DecisionQuality | null>(null)
   const [err, setErr] = useState('')
   useEffect(() => {
@@ -535,7 +535,7 @@ function Bar({ used, limit }: { used: number; limit: number }) {
   )
 }
 
-function AllocationTab({ token }: { token: string }) {
+export function AllocationTab({ token }: { token: string }) {
   const [data, setData] = useState<Allocation | null>(null)
   const [err, setErr] = useState('')
   useEffect(() => {
@@ -607,7 +607,7 @@ function Switch({ on, disabled, onChange }: { on: boolean; disabled: boolean; on
   )
 }
 
-function OptimizerTab({ token, isAdmin }: { token: string; isAdmin: boolean }) {
+export function OptimizerTab({ token, isAdmin }: { token: string; isAdmin: boolean }) {
   const [data, setData] = useState<Optimizer | null>(null)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState<string | null>(null)

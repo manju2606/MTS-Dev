@@ -1,8 +1,9 @@
-import type { Metadata } from 'next'
-import MarketIntelView from './market-intel-view'
+'use client'
 
-export const metadata: Metadata = { title: 'Market Intelligence | MTS Pro' }
+import { useEffect } from 'react'
 
+// Market Intelligence now lives under Portfolio -> Agentic Paper Trading.
 export default function MarketIntelPage() {
-  return <MarketIntelView />
+  useEffect(() => { window.location.replace('/agentic-paper?tab=market') }, [])
+  return <p className="p-4 text-sm text-gray-500">Opening Agentic Paper Trading…</p>
 }

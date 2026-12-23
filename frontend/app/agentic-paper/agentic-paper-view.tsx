@@ -5,6 +5,9 @@ import { readPageCache, writePageCache } from '@/lib/page-cache'
 import { getResearchLtp } from '@/lib/api'
 import { useRouter } from 'next/navigation'
 import { NavBar } from '@/components/nav-bar'
+import { RegimeTab, MtfTab, EarlyTab, WinRateTab, ModelsTab, MissedTab, QualityTab, AllocationTab, OptimizerTab } from '@/app/agentic-insights/agentic-insights-view'
+import { MarketIntelPanel } from '@/app/market-intel/market-intel-view'
+import { BtstIntelPanel } from '@/app/btst-intel/btst-intel-view'
 import { RealizedPnlChart } from '@/components/realized-pnl-chart'
 import {
   AGENTIC_BANNER,
@@ -50,14 +53,39 @@ type CachedAgentic = {
   risk: AgenticRiskEvent[]; emails: AgenticEmail[]; accuracy: { evaluated: number; directional_accuracy: number | null; mae_return_pct: number | null } | null
 }
 
-type Tab = 'overview' | 'scanner' | 'predictions' | 'positions' | 'trades' | 'orders' | 'ledger' | 'activity' | 'risk' | 'emails' | 'history'
-const TABS: { key: Tab; label: string }[] = [
-  { key: 'overview', label: 'Overview' }, { key: 'scanner', label: 'AI Scanner' },
-  { key: 'predictions', label: 'Predictions' }, { key: 'positions', label: 'Open Positions' },
-  { key: 'trades', label: 'Completed Trades' }, { key: 'orders', label: 'Orders' },
-  { key: 'ledger', label: 'Portfolio Ledger' }, { key: 'activity', label: 'Agent Activity' },
-  { key: 'risk', label: 'Risk Events' }, { key: 'emails', label: 'Email History' }, { key: 'history', label: 'History' },
+type Tab =
+  | 'overview' | 'positions' | 'orders' | 'trades' | 'ledger'
+  | 'market' | 'mtf' | 'early' | 'btst'
+  | 'scanner' | 'predictions'
+  | 'winrate' | 'missed' | 'quality' | 'allocation'
+  | 'models' | 'optimizer'
+  | 'activity' | 'risk' | 'emails' | 'history'
+
+// Top-level groups; the active group's tabs show as a second row.
+const GROUPS: { key: string; label: string; tabs: { key: Tab; label: string }[] }[] = [
+  { key: 'overview', label: 'Overview', tabs: [{ key: 'overview', label: 'Overview' }] },
+  { key: 'trading', label: 'Trading', tabs: [
+    { key: 'positions', label: 'Open positions' }, { key: 'orders', label: 'Orders' },
+    { key: 'trades', label: 'Completed trades' }, { key: 'ledger', label: 'Portfolio ledger' },
+  ] },
+  { key: 'intel', label: 'Intelligence', tabs: [
+    { key: 'market', label: 'Market' }, { key: 'mtf', label: 'Multi-timeframe' },
+    { key: 'early', label: 'Early opportunity' }, { key: 'btst', label: 'BTST' },
+  ] },
+  { key: 'scanner', label: 'Scanner', tabs: [
+    { key: 'scanner', label: 'AI scanner' }, { key: 'predictions', label: 'Predictions' },
+  ] },
+  { key: 'performance', label: 'Performance', tabs: [
+    { key: 'winrate', label: 'Win rate' }, { key: 'missed', label: 'Missed opportunities' },
+    { key: 'quality', label: 'Decision quality' }, { key: 'allocation', label: 'Allocation' },
+  ] },
+  { key: 'models', label: 'Models', tabs: [{ key: 'models', label: 'Leaderboard' }] },
+  { key: 'system', label: 'System', tabs: [
+    { key: 'optimizer', label: 'Optimizer' }, { key: 'activity', label: 'Agent activity' },
+    { key: 'risk', label: 'Risk events' }, { key: 'emails', label: 'Email history' }, { key: 'history', label: 'History' },
+  ] },
 ]
+const ALL_TABS: Tab[] = GROUPS.flatMap(g => g.tabs.map(t => t.key))
 
 const money = (v: number | null | undefined) =>
   v === null || v === undefined ? '—' : `₹${v.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
@@ -211,6 +239,12 @@ export default function AgenticPaperView() {
   const [isAdmin, setIsAdmin] = useState(false)
   const [authChecked, setAuthChecked] = useState(false)
   const [tab, setTab] = useState<Tab>('overview')
+
+  // Deep link: /agentic-paper?tab=winrate opens that tab (old Insights and Intelligence links use this).
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get('tab')
+    if (wanted && (ALL_TABS as string[]).includes(wanted)) setTab(wanted as Tab)
+  }, [])
   const [disabled, setDisabled] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -341,20 +375,37 @@ export default function AgenticPaperView() {
             </div>
 
             <div className="flex flex-wrap gap-2">
-              {TABS.map(t => (
-                <button key={t.key} onClick={() => setTab(t.key)}
-                  className={`${pillCls} ${tab === t.key ? 'bg-indigo-600 text-white' : 'border border-zinc-200 bg-white text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200'}`}>
-                  {t.label}
-                </button>
-              ))}
+              {GROUPS.map(g => {
+                const active = g.tabs.some(t => t.key === tab)
+                return (
+                  <button key={g.key} onClick={() => setTab(g.tabs[0].key)}
+                    className={`${pillCls} ${active ? 'bg-indigo-600 text-white' : 'border border-zinc-200 bg-white text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200'}`}>
+                    {g.label}
+                  </button>
+                )
+              })}
             </div>
+            {(() => {
+              const group = GROUPS.find(g => g.tabs.some(t => t.key === tab))
+              if (!group || group.tabs.length < 2) return null
+              return (
+                <div className="flex flex-wrap gap-2 border-l-2 border-indigo-200 pl-3 dark:border-indigo-900">
+                  {group.tabs.map(t => (
+                    <button key={t.key} onClick={() => setTab(t.key)}
+                      className={`${pillCls} ${tab === t.key ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900' : 'border border-zinc-200 bg-white text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200'}`}>
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              )
+            })()}
 
             {tab === 'overview' && (
               <section className="space-y-4">
                 <div className="flex justify-end">
-                  <a href="/agentic-insights?tab=winrate" className="text-xs font-medium text-blue-600 hover:underline">
+                  <button type="button" onClick={() => setTab('winrate')} className="text-xs font-medium text-blue-600 hover:underline">
                     View win rate by strategy, exit and time of day →
-                  </a>
+                  </button>
                 </div>
                 <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
                   <Stat label="Starting capital" value={money(overview.starting_capital)}  onClick={() => setTab('ledger')} />
@@ -477,6 +528,21 @@ export default function AgenticPaperView() {
               </section>
             )}
 
+            {tab === 'market' && (
+              <section className="space-y-4">
+                <RegimeTab token={token} />
+                <MarketIntelPanel token={token} />
+              </section>
+            )}
+            {tab === 'mtf' && <MtfTab token={token} />}
+            {tab === 'early' && <EarlyTab token={token} />}
+            {tab === 'btst' && <BtstIntelPanel token={token} />}
+            {tab === 'winrate' && <WinRateTab token={token} />}
+            {tab === 'missed' && <MissedTab token={token} />}
+            {tab === 'quality' && <QualityTab token={token} />}
+            {tab === 'allocation' && <AllocationTab token={token} />}
+            {tab === 'models' && <ModelsTab token={token} isAdmin={isAdmin} />}
+            {tab === 'optimizer' && <OptimizerTab token={token} isAdmin={isAdmin} />}
             {tab === 'history' && <HistoryPanel token={token} />}
 
             {tab === 'emails' && (

@@ -1,8 +1,6 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
-import { NavBar } from '@/components/nav-bar'
 import { getBtstCalls, getBtstIntel, type BtstCallHistory, type BtstIntel } from '@/lib/api'
 
 const FACTOR_LABELS: Record<string, string> = {
@@ -27,22 +25,18 @@ function Stat({ label, value, ci }: { label: string; value: string; ci: string }
   )
 }
 
-export default function BtstIntelView() {
-  const router = useRouter()
+export function BtstIntelPanel({ token }: { token: string }) {
   const [data, setData] = useState<BtstIntel | null>(null)
   const [err, setErr] = useState('')
   const [period, setPeriod] = useState<BtstCallHistory['period']>('day')
   const [history, setHistory] = useState<BtstCallHistory | null>(null)
-  const [token, setToken] = useState('')
 
   useEffect(() => {
-    const t = localStorage.getItem('mts_token')
-    if (!t) { router.replace('/login'); return }
-    setToken(t)
-    getBtstIntel(t)
+    if (!token) return
+    getBtstIntel(token)
       .then(setData)
       .catch(e => setErr(e instanceof Error ? e.message : 'Failed to load BTST data'))
-  }, [router])
+  }, [token])
 
   useEffect(() => {
     if (!token) return
@@ -52,9 +46,7 @@ export default function BtstIntelView() {
   const v = data?.validation
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-950">
-      <NavBar active="BTST Intelligence" />
-      <main className="mx-auto max-w-6xl space-y-4 p-4">
+    <div className="space-y-4">
         <header>
           <h1 className="text-lg font-semibold">BTST intelligence</h1>
           <p className="text-xs text-gray-500">Buy today, sell tomorrow. Evidence page: nothing here changes trading.</p>
@@ -253,7 +245,6 @@ export default function BtstIntelView() {
             <p className="mt-3 text-xs text-gray-400">{data.note}</p>
           </section>
         )}
-      </main>
     </div>
   )
 }

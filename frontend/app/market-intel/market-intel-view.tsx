@@ -1,9 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
-import { NavBar } from '@/components/nav-bar'
-import { getMarketIntel, getMe, getRegimeCurrent, type MarketIntel, type Regime } from '@/lib/api'
+import { getMarketIntel, getRegimeCurrent, type MarketIntel, type Regime } from '@/lib/api'
 
 const REFRESH_MS = 60_000
 const pct = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`
@@ -35,9 +33,7 @@ function MoveTable({ rows }: { rows: MarketIntel['indices'] }) {
   )
 }
 
-export default function MarketIntelView() {
-  const router = useRouter()
-  const [token, setToken] = useState('')
+export function MarketIntelPanel({ token }: { token: string }) {
   const [data, setData] = useState<MarketIntel | null>(null)
   const [regime, setRegime] = useState<Regime | null>(null)
   const [err, setErr] = useState('')
@@ -51,15 +47,8 @@ export default function MarketIntelView() {
   }, [])
 
   useEffect(() => {
-    const t = localStorage.getItem('mts_token')
-    if (!t) { router.replace('/login'); return }
-    setToken(t)
-    getMe(t).catch(() => undefined)
-    load(t)
-  }, [router, load])
-
-  useEffect(() => {
     if (!token) return
+    load(token)
     const id = setInterval(() => load(token), REFRESH_MS)
     return () => clearInterval(id)
   }, [token, load])
@@ -69,9 +58,7 @@ export default function MarketIntelView() {
   const advShare = b && total ? ((b.advances ?? 0) / total) * 100 : 0
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-950">
-      <NavBar active="Market Intelligence" />
-      <main className="mx-auto max-w-6xl space-y-4 p-4">
+    <div className="space-y-4">
         <header>
           <h1 className="text-lg font-semibold">Market intelligence</h1>
           <p className="text-xs text-gray-500">NSE observed data · refreshed every minute{updated ? ` · updated ${updated} IST` : ''}</p>
@@ -141,7 +128,6 @@ export default function MarketIntelView() {
             <p className="text-xs text-gray-400">{data.note}</p>
           </>
         )}
-      </main>
     </div>
   )
 }

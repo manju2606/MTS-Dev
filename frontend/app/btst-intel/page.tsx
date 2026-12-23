@@ -1,8 +1,9 @@
-import type { Metadata } from 'next'
-import BtstIntelView from './btst-intel-view'
+'use client'
 
-export const metadata: Metadata = { title: 'BTST Intelligence | MTS Pro' }
+import { useEffect } from 'react'
 
+// BTST Intelligence now lives under Portfolio -> Agentic Paper Trading.
 export default function BtstIntelPage() {
-  return <BtstIntelView />
+  useEffect(() => { window.location.replace('/agentic-paper?tab=btst') }, [])
+  return <p className="p-4 text-sm text-gray-500">Opening Agentic Paper Trading…</p>
 }

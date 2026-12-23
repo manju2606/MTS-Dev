@@ -188,6 +188,25 @@ async def intraday_entries(
         signals = S.evaluate_all(bars)
         if not signals:
             continue
+        ok, why = confirm_setup(bars, signals)
+        if not ok:
+            await svc.log_activity(
+                db,
+                "intraday",
+                "SETUP_REJECTED",
+                sym,
+                {"reason": why, "signals": [sig.strategy for sig in signals]},
+            )
+            continue
+        side = signals[0].side
+        signals = [sig for sig in signals if sig.side == side]
+        if len(filled_today) + len(entered_today) >= MAX_ENTRIES_PER_DAY:
+            await svc.log_activity(
+                db, "intraday", "DAILY_CAP_REACHED", sym, {"cap": MAX_ENTRIES_PER_DAY}
+            )
+            break
+        if len(results) >= MAX_ENTRIES_PER_RUN:
+            break
         if prices and sym in prices:
             ltp, volume = prices[sym]
             quote = _quote_from_price(ltp, volume)
@@ -246,6 +265,60 @@ async def intraday_entries(
 
 
 SHORTLIST_SIZE = 12
+# Quality limits: fewer, better entries. A setup needs several checks to agree.
+MIN_VOLUME_RATIO = 1.5
+STRONG_VOLUME_RATIO = 2.5
+MAX_ENTRIES_PER_RUN = 2
+MAX_ENTRIES_PER_DAY = 4
+RSI_BUY_CEILING = 75.0
+RSI_SELL_FLOOR = 25.0
+
+
+def _rsi14(closes: list[float]) -> float | None:
+    if len(closes) < 15:
+        return None
+    seg = closes[-15:]
+    gains = [max(seg[i] - seg[i - 1], 0.0) for i in range(1, 15)]
+    losses = [max(seg[i - 1] - seg[i], 0.0) for i in range(1, 15)]
+    ag, al = sum(gains) / 14, sum(losses) / 14
+    return 100.0 if al == 0 else 100 - 100 / (1 + ag / al)
+
+
+def confirm_setup(bars: list[S.Bar], signals: list[S.Signal]) -> tuple[bool, str]:
+    """Several independent checks must agree before an intraday entry.
+
+    Trend (EMA9 vs EMA21 and price vs VWAP), volume against its 20-bar average, RSI not stretched,
+    and either two strategies agreeing or one with strong volume.
+    """
+    if not signals or len(bars) < 25:
+        return False, "not enough bars to confirm"
+    side = signals[0].side
+    closes = [b.close for b in bars]
+    last = bars[-1]
+    e9, e21 = S.ema(closes, 9)[-1], S.ema(closes, 21)[-1]
+    vwap = S.vwap_series(bars)[-1]
+    avg_vol = sum(b.volume for b in bars[-21:-1]) / 20
+    ratio = last.volume / avg_vol if avg_vol else 0.0
+    rsi = _rsi14(closes)
+    if side == "BUY":
+        trend_ok = e9 > e21 and last.close > vwap
+        rsi_ok = rsi is None or rsi < RSI_BUY_CEILING
+    else:
+        trend_ok = e9 < e21 and last.close < vwap
+        rsi_ok = rsi is None or rsi > RSI_SELL_FLOOR
+    if not trend_ok:
+        return False, "trend not aligned: EMA9/EMA21 and VWAP disagree with the signal"
+    if not rsi_ok:
+        return False, f"RSI {rsi:.1f} is stretched for a {side}"
+    if ratio < MIN_VOLUME_RATIO:
+        return False, f"volume {ratio:.2f}x its 20-bar average; needs {MIN_VOLUME_RATIO}x"
+    confluence = len({sig.strategy for sig in signals if sig.side == side}) >= 2
+    if not confluence and ratio < STRONG_VOLUME_RATIO:
+        return False, "single signal without strong volume"
+    basis = "confluence" if confluence else "strong volume"
+    return True, f"trend aligned, volume {ratio:.2f}x, RSI {rsi:.0f}, {basis}"
+
+
 _HALF_SPREAD = AgentConfig().execution.simulated_half_spread_pct
 
 

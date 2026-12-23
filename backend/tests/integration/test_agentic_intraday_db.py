@@ -31,8 +31,12 @@ Session = async_sessionmaker(engine, expire_on_commit=False)
 
 
 def _breakout_bars() -> list[S.Bar]:
-    bars = [S.Bar(100, 100.4, 99.6, 100, 1000) for _ in range(20)]
-    bars.append(S.Bar(100, 101, 99.9, 105, 1000))
+    """Choppy base with pullbacks (so RSI is realistic), then a 1% breakout on heavy volume."""
+    bars = []
+    for i in range(30):
+        p = 100.0 + (0.1 if i % 2 else -0.1)
+        bars.append(S.Bar(p, p + 0.4, p - 0.4, p, 1000))
+    bars.append(S.Bar(100.2, 101.2, 100.1, 101.0, 3000))
     return bars
 
 
@@ -69,7 +73,7 @@ async def test_breakout_becomes_a_paper_intraday_entry_once_per_day(monkeypatch)
         return _breakout_bars()
 
     async def quote(_sym):
-        return _quote("105")
+        return _quote("101")
 
     monkeypatch.setattr(intraday, "fetch_bars", bars)
     monkeypatch.setattr(scanner, "nse_quote", quote)

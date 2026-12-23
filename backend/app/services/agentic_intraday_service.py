@@ -114,6 +114,7 @@ def _target2(entry: Decimal, target: Decimal, side: str) -> Decimal:
 
 
 # Most symbols must fit in this budget; the job limit is 240 seconds and quotes need room after it.
+BULK_CHUNK_SIZE = 10
 FETCH_BUDGET_SECONDS = 120.0
 QUOTE_TIMEOUT_SECONDS = 15.0
 
@@ -139,15 +140,23 @@ async def intraday_entries(
     sem = asyncio.Semaphore(CONCURRENCY)
     deadline = time.monotonic() + FETCH_BUDGET_SECONDS
 
-    # One bulk request covers the universe; any symbol it misses gets a per-stock fetch.
+    # Bulk downloads in chunks, each with its own time limit inside the budget. A chunk that
+    # runs over is dropped, not the whole universe; symbols without bars get a per-stock fetch.
     t = time.monotonic()
-    try:
-        bulk = await asyncio.wait_for(
-            asyncio.to_thread(_fetch_many_sync, symbols),
-            timeout=max(1.0, deadline - time.monotonic()),
-        )
-    except Exception:
-        bulk = {}
+    bulk: dict[str, list[S.Bar]] = {}
+    for start in range(0, len(symbols), BULK_CHUNK_SIZE):
+        remaining = deadline - time.monotonic()
+        if remaining <= 1.0:
+            break
+        chunk = symbols[start : start + BULK_CHUNK_SIZE]
+        try:
+            bulk.update(
+                await asyncio.wait_for(
+                    asyncio.to_thread(_fetch_many_sync, chunk), timeout=remaining
+                )
+            )
+        except Exception:
+            continue
     timings["bulk"] = round(time.monotonic() - t, 2)
     timings["bulk_symbols"] = float(sum(1 for v in bulk.values() if v))
 

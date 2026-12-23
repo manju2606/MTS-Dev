@@ -66,7 +66,7 @@ type Tab =
   | 'overview' | 'positions' | 'orders' | 'trades' | 'ledger'
   | 'market' | 'mtf' | 'early' | 'btst' | 'swing' | 'intraday'
   | 'scanner' | 'predictions' | 'candidates'
-  | 'intraday-platform' | 'execution' | 'tracker' | 'winrate' | 'missed' | 'quality' | 'allocation'
+  | 'execution' | 'tracker' | 'winrate' | 'missed' | 'quality' | 'allocation'
   | 'models' | 'optimizer'
   | 'activity' | 'risk' | 'emails' | 'history'
 
@@ -92,7 +92,6 @@ const GROUPS: { key: string; label: string; tabs: { key: Tab; label: string }[] 
     { key: 'quality', label: 'Decision quality' }, { key: 'allocation', label: 'Allocation' },
   ] },
   { key: 'models', label: 'Models', tabs: [{ key: 'models', label: 'Leaderboard' }] },
-  { key: 'mts-pro', label: 'MTS-PRO', tabs: [{ key: 'intraday-platform', label: 'Agentic Intraday Platform' }] },
   { key: 'system', label: 'System', tabs: [
     { key: 'optimizer', label: 'Optimizer' }, { key: 'activity', label: 'Agent activity' },
     { key: 'risk', label: 'Risk events' }, { key: 'emails', label: 'Email history' }, { key: 'history', label: 'History' },
@@ -558,12 +557,6 @@ export default function AgenticPaperView() {
             {tab === 'intraday' && <IntradayIntelPanel token={token} />}
             {tab === 'tracker' && <CallTrackerPanel token={token} />}
             {tab === 'execution' && <ExecutionQualityPanel token={token} />}
-            {tab === 'intraday-platform' && (
-              <section className="rounded-xl border border-dashed border-zinc-300 p-6 dark:border-zinc-700">
-                <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">Agentic Intraday Platform</h2>
-                <p className="mt-2 text-xs text-zinc-500">This space is reserved for the Agentic Intraday Platform. Nothing is built here yet, and nothing trades from this page.</p>
-              </section>
-            )}
             {tab === 'winrate' && <WinRateTab token={token} />}
             {tab === 'missed' && <MissedTab token={token} />}
             {tab === 'quality' && <QualityTab token={token} />}

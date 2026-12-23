@@ -162,6 +162,7 @@ const NAV_GROUPS: NavGroup[] = [
     icon:  'briefcase',
     roles: ['viewer', 'trader', 'admin'],
     items: [
+      { href: '/mts-pro', label: 'MTS PRO', icon: 'sparkles', desc: 'AI multi-strategy agent competition: six intraday strategy agents, paper portfolios, backtests and a research director' },
       { href: '/agentic-paper',      label: 'Agentic Paper Trading', icon: 'sparkles',  desc: 'Autonomous AI paper trading · scanner, predictions, risk agent, ledger (simulated only)' },
       { href: '/portfolio',           label: 'Paper Trading',        icon: 'clipboard',  desc: 'P&L and analysis of paper trades' },
       { href: '/portfolio/assistant', label: 'Portfolio Assistant',  icon: 'sparkles',   desc: 'Track real holdings · AI analysis · chat' },

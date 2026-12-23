@@ -11,8 +11,8 @@ class Settings(BaseSettings):
 
     SECRET_KEY: str
     ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 480  # 8h — full trading day, no refresh endpoint yet
-    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 480  # 8h; renewed with a refresh token, see /auth/refresh
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 30  # sign-in renews through /auth/refresh
 
     CORS_ORIGINS: list[str] = ["http://localhost:3000"]
 

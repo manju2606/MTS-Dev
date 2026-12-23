@@ -386,6 +386,7 @@ export function NavBar({ active }: { active: string }) {
 
   function signOut() {
     localStorage.removeItem('mts_token')
+    localStorage.removeItem('mts_refresh')
     router.replace('/login')
   }
 

@@ -10,7 +10,9 @@ from app.api.deps import CurrentUser, DBSession
 from app.core.security import (
     create_access_token,
     create_password_reset_token,
+    create_refresh_token,
     decode_password_reset_token,
+    decode_token,
     hash_password,
     verify_password,
 )
@@ -33,6 +35,11 @@ class LoginRequest(BaseModel):
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
+    refresh_token: str | None = None
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: str
 
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
@@ -61,7 +68,27 @@ async def login(body: LoginRequest, db: DBSession) -> TokenResponse:
     if not user or not verify_password(body.password, user.hashed_password):
         raise HTTPException(status_code=401, detail="Invalid credentials")
     token = create_access_token(user.id, role=user.role.value)
-    return TokenResponse(access_token=token)
+    return TokenResponse(access_token=token, refresh_token=create_refresh_token(user.id))
+
+
+@router.post("/refresh", response_model=TokenResponse)
+async def refresh(body: RefreshRequest, db: DBSession) -> TokenResponse:
+    """Trade a valid refresh token for a new access token and a new refresh token."""
+    from app.infra.db.repositories.user_repo import SQLUserRepository
+
+    try:
+        payload = decode_token(body.refresh_token)
+    except ValueError as exc:
+        raise HTTPException(status_code=401, detail="Session expired. Sign in again.") from exc
+    if payload.get("type") != "refresh":
+        raise HTTPException(status_code=401, detail="Session expired. Sign in again.")
+    user = await SQLUserRepository(db).get_by_id(UUID(payload["sub"]))
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=401, detail="Session expired. Sign in again.")
+    return TokenResponse(
+        access_token=create_access_token(user.id, role=user.role.value),
+        refresh_token=create_refresh_token(user.id),
+    )
 
 
 @router.get("/me")

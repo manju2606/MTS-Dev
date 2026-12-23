@@ -68,6 +68,34 @@ def _fetch_sync(symbol: str) -> list[S.Bar]:
 FETCH_TIMEOUT_SECONDS = 20
 
 
+def _fetch_many_sync(symbols: list[str]) -> dict[str, list[S.Bar]]:
+    """One bulk download for the whole universe. Much faster than one request per stock."""
+    import yfinance as yf
+
+    tickers = [f"{s}.NS" for s in symbols]
+    df = yf.download(
+        tickers,
+        period=BAR_PERIOD,
+        interval=BAR_INTERVAL,
+        group_by="ticker",
+        auto_adjust=False,
+        progress=False,
+        threads=True,
+    )
+    out: dict[str, list[S.Bar]] = {}
+    for sym, ticker in zip(symbols, tickers, strict=True):
+        try:
+            sub = df[ticker] if len(tickers) > 1 else df
+        except KeyError:
+            continue
+        sub = sub.dropna()
+        out[sym] = [
+            S.Bar(float(r.Open), float(r.High), float(r.Low), float(r.Close), float(r.Volume))
+            for r in _closed_only_rows(sub)
+        ]
+    return out
+
+
 async def fetch_bars(symbol: str) -> list[S.Bar]:
     # yfinance has no timeout of its own; one slow symbol must not stall the whole scan.
     return await asyncio.wait_for(
@@ -111,7 +139,21 @@ async def intraday_entries(
     sem = asyncio.Semaphore(CONCURRENCY)
     deadline = time.monotonic() + FETCH_BUDGET_SECONDS
 
+    # One bulk request covers the universe; any symbol it misses gets a per-stock fetch.
+    t = time.monotonic()
+    try:
+        bulk = await asyncio.wait_for(
+            asyncio.to_thread(_fetch_many_sync, symbols),
+            timeout=max(1.0, deadline - time.monotonic()),
+        )
+    except Exception:
+        bulk = {}
+    timings["bulk"] = round(time.monotonic() - t, 2)
+    timings["bulk_symbols"] = float(sum(1 for v in bulk.values() if v))
+
     async def one(sym: str):
+        if sym in bulk and bulk[sym]:
+            return sym, bulk[sym], None
         async with sem:
             if time.monotonic() >= deadline:
                 return sym, [], "fetch budget used up"

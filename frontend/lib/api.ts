@@ -286,7 +286,7 @@ export async function login(email: string, password: string) {
     const body = await res.json().catch(() => ({}))
     throw new Error((body as { detail?: string }).detail ?? 'Invalid email or password')
   }
-  return res.json() as Promise<{ access_token: string; token_type: string }>
+  return res.json() as Promise<{ access_token: string; token_type: string; refresh_token?: string }>
 }
 
 export class ApiError extends Error {
@@ -7109,3 +7109,24 @@ export const promoteModel = (t: string, versionId: string, note: string) =>
   agenticFetch<{ version: string; horizon: string; replaced: string | null }>(t, `/models/${versionId}/promote`, {
     method: 'POST', body: JSON.stringify({ note }),
   })
+
+// Renew the signed-in session with the stored refresh token. Returns the new access token, or
+// null when there is no refresh token or the server rejects it (the user must sign in again).
+export async function refreshSession(): Promise<string | null> {
+  if (typeof window === 'undefined') return null
+  const refresh = window.localStorage.getItem('mts_refresh')
+  if (!refresh) return null
+  const res = await fetch(`${BASE}/api/v1/auth/refresh`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refresh_token: refresh }),
+  })
+  if (!res.ok) {
+    window.localStorage.removeItem('mts_refresh')
+    return null
+  }
+  const body = (await res.json()) as { access_token: string; refresh_token?: string }
+  window.localStorage.setItem('mts_token', body.access_token)
+  if (body.refresh_token) window.localStorage.setItem('mts_refresh', body.refresh_token)
+  return body.access_token
+}

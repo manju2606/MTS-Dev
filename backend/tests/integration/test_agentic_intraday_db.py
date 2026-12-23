@@ -19,6 +19,14 @@ URL = os.getenv(
     "TEST_DATABASE_URL", "postgresql+asyncpg://mts:mts_password@127.0.0.1:5435/mts_test"
 )
 engine = create_async_engine(URL)
+
+
+@pytest.fixture(autouse=True)
+def _no_bulk_download(monkeypatch):
+    """Tests stub the per-stock fetch; the bulk download must not reach the network."""
+    monkeypatch.setattr(intraday, "_fetch_many_sync", lambda symbols: {})
+
+
 Session = async_sessionmaker(engine, expire_on_commit=False)
 
 

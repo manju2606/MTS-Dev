@@ -27,44 +27,54 @@ async def _call(client, tool: str, args: dict | None = None) -> Any | None:
         return None
 
 
+INDEX_GROUPS = ("sectoral", "broad", "thematic")
+
+
 def _indices(payload: Any) -> list[dict[str, Any]]:
-    rows = (payload or {}).get("indices") or []
+    """Live index moves from the groups that matter for sectors and benchmarks."""
+    groups = (payload or {}).get("indices") or {}
     out = []
-    for r in rows:
-        if r.get("indexName") and r.get("pctChange") is not None:
-            out.append(
-                {
-                    "name": str(r["indexName"]),
-                    "close": r.get("close"),
-                    "pct_change": float(r["pctChange"]),
-                    "points_change": r.get("pointsChange"),
-                }
-            )
+    for group in INDEX_GROUPS:
+        for r in groups.get(group) or []:
+            if r.get("indexName") and r.get("percChange") is not None:
+                out.append(
+                    {
+                        "name": str(r["indexName"]),
+                        "close": r.get("last"),
+                        "pct_change": float(r["percChange"]),
+                        "points_change": r.get("change"),
+                    }
+                )
     return sorted(out, key=lambda x: x["pct_change"], reverse=True)
 
 
-async def snapshot() -> dict[str, Any]:
-    from app.infra.nse_mcp.client import bhavcopy_client
-    from app.services.agentic_regime_service import (
-        NIFTY,  # noqa: F401  (regime uses the same index)
-    )
+def _breadth(wrap: Any) -> dict[str, Any] | None:
+    """Advancing and declining stocks from the live market summary."""
+    stocks = (wrap or {}).get("stocks") or {}
+    adv, dec = stocks.get("advanced"), stocks.get("declined")
+    if adv is None or dec is None:
+        return None
+    return {
+        "date": str((wrap or {}).get("date") or ""),
+        "advances": int(adv),
+        "declines": int(dec),
+        "unchanged": int(stocks.get("unchanged") or 0),
+        "total_stocks": int(stocks.get("count") or 0),
+        "ad_ratio": round(int(adv) / int(dec), 3) if int(dec) else None,
+    }
 
-    breadth_raw, indices_raw, movers = await asyncio.gather(
-        _call(bhavcopy_client, "get_market_breadth"),
-        _call(bhavcopy_client, "get_index_snapshot"),
+
+async def snapshot() -> dict[str, Any]:
+    from app.infra.nse_mcp.client import cmmkt_client
+
+    wrap_raw, indices_raw, movers = await asyncio.gather(
+        _call(cmmkt_client, "cm_get_market_wrap"),
+        _call(cmmkt_client, "cm_get_live_indices"),
         intraday._live_movers(),
     )
-    breadth = None
-    if breadth_raw:
-        breadth = {
-            "date": breadth_raw.get("date"),
-            "advances": breadth_raw.get("advances"),
-            "declines": breadth_raw.get("declines"),
-            "unchanged": breadth_raw.get("unchanged"),
-            "total_stocks": breadth_raw.get("total_stocks"),
-            "ad_ratio": breadth_raw.get("ad_ratio"),
-        }
+    breadth = _breadth(wrap_raw)
     indices = _indices(indices_raw)
+    vix = (wrap_raw or {}).get("vix") or {}
     gainers = sorted(
         ((sym, pct, ltp) for sym, (pct, ltp, _) in movers.items() if pct is not None),
         key=lambda x: x[1],
@@ -73,6 +83,7 @@ async def snapshot() -> dict[str, Any]:
     return {
         "as_of": datetime.now(IST).isoformat(timespec="minutes"),
         "breadth": breadth,
+        "vix": {"last": vix.get("last"), "pct_change": vix.get("percChange")} if vix else None,
         "indices": indices,
         "top_indices": indices[:5],
         "bottom_indices": indices[-5:] if indices else [],
@@ -89,5 +100,5 @@ async def snapshot() -> dict[str, Any]:
             "indices": bool(indices),
             "movers": bool(movers),
         },
-        "note": "NSE market data (observed). Sector view uses NSE's sectoral index moves.",
+        "note": "NSE live market data (observed). Sector view uses NSE's sectoral index moves.",
     }

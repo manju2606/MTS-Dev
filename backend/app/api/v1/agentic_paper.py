@@ -755,3 +755,19 @@ async def btst_calls(
     from app.services import agentic_btst_calls_service as calls
 
     return await calls.history(db, period, calls.now_date())
+
+
+@router.get("/swing-intel", dependencies=[Depends(_enabled)])
+async def swing_intel(db: DBSession) -> dict:
+    """Latest scan's swing candidates with factor breakdown and levels, next to the validation."""
+    from app.services import agentic_swing_intel_service as si
+
+    return await si.snapshot(db)
+
+
+@router.get("/intraday-intel", dependencies=[Depends(_enabled)])
+async def intraday_intel(db: DBSession) -> dict:
+    """Today's intraday paper orders, next to the five-minute replay validation."""
+    from app.services import agentic_intraday_intel_service as ii
+
+    return await ii.snapshot(db)

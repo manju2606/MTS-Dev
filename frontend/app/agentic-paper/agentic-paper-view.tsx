@@ -8,6 +8,8 @@ import { NavBar } from '@/components/nav-bar'
 import { RegimeTab, MtfTab, EarlyTab, WinRateTab, ModelsTab, MissedTab, QualityTab, AllocationTab, OptimizerTab } from '@/app/agentic-insights/agentic-insights-view'
 import { MarketIntelPanel } from '@/app/market-intel/market-intel-view'
 import { BtstIntelPanel } from '@/app/btst-intel/btst-intel-view'
+import { SwingIntelPanel } from '@/components/swing-intel-panel'
+import { IntradayIntelPanel } from '@/components/intraday-intel-panel'
 import { RealizedPnlChart } from '@/components/realized-pnl-chart'
 import {
   AGENTIC_BANNER,
@@ -55,7 +57,7 @@ type CachedAgentic = {
 
 type Tab =
   | 'overview' | 'positions' | 'orders' | 'trades' | 'ledger'
-  | 'market' | 'mtf' | 'early' | 'btst'
+  | 'market' | 'mtf' | 'early' | 'btst' | 'swing' | 'intraday'
   | 'scanner' | 'predictions'
   | 'winrate' | 'missed' | 'quality' | 'allocation'
   | 'models' | 'optimizer'
@@ -71,6 +73,7 @@ const GROUPS: { key: string; label: string; tabs: { key: Tab; label: string }[] 
   { key: 'intel', label: 'Intelligence', tabs: [
     { key: 'market', label: 'Market' }, { key: 'mtf', label: 'Multi-timeframe' },
     { key: 'early', label: 'Early opportunity' }, { key: 'btst', label: 'BTST' },
+    { key: 'swing', label: 'Swing' }, { key: 'intraday', label: 'Intraday' },
   ] },
   { key: 'scanner', label: 'Scanner', tabs: [
     { key: 'scanner', label: 'AI scanner' }, { key: 'predictions', label: 'Predictions' },
@@ -537,6 +540,8 @@ export default function AgenticPaperView() {
             {tab === 'mtf' && <MtfTab token={token} />}
             {tab === 'early' && <EarlyTab token={token} />}
             {tab === 'btst' && <BtstIntelPanel token={token} />}
+            {tab === 'swing' && <SwingIntelPanel token={token} />}
+            {tab === 'intraday' && <IntradayIntelPanel token={token} />}
             {tab === 'winrate' && <WinRateTab token={token} />}
             {tab === 'missed' && <MissedTab token={token} />}
             {tab === 'quality' && <QualityTab token={token} />}

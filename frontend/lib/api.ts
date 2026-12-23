@@ -7236,3 +7236,53 @@ export type BtstCallHistory = {
 }
 export const getBtstCalls = (t: string, period: BtstCallHistory['period']) =>
   agenticFetch<BtstCallHistory>(t, `/btst-calls?period=${period}`)
+
+// Swing evidence: latest scan's swing candidates with levels, next to the gate-against-control replay.
+export type SwingIntel = {
+  status: string
+  scan_started_at: string | null
+  candidates: {
+    symbol: string
+    status: string
+    score: number | null
+    eligible: boolean
+    factors: Record<string, boolean>
+    levels: { entry: number | null; stop: number | null; target: number | null }
+  }[]
+  candidates_truncated: boolean
+  validation: BtstIntel['validation']
+  note: string
+}
+export const getSwingIntel = (t: string) => agenticFetch<SwingIntel>(t, '/swing-intel')
+
+// Intraday evidence: today's intraday paper orders, next to the five-minute replay validation.
+export type IntradayStat = {
+  trades: number
+  hit_rate_pct: number
+  hit_rate_ci95_pct: [number, number]
+  expectancy_r: number
+  expectancy_ci95_r: [number, number]
+  enough_sample: boolean
+}
+export type IntradayIntel = {
+  status: string
+  date: string
+  orders_today: {
+    time: string; symbol: string; side: string; strategy: string
+    requested_price: number | null; executed_price: number | null
+    quantity: number; filled_quantity: number; status: string; reason: string | null
+  }[]
+  validation: {
+    generated_on: string
+    method: string
+    verdict: string
+    selection_period: string[]
+    test_period: string[]
+    symbols_fetched: number
+    days: number
+    baseline: { out_of_sample: { overall: IntradayStat } }
+    session_windows_out_of_sample: Record<string, { overall: IntradayStat }>
+  }
+  note: string
+}
+export const getIntradayIntel = (t: string) => agenticFetch<IntradayIntel>(t, '/intraday-intel')

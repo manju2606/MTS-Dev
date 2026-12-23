@@ -70,3 +70,10 @@ def test_volatility_expansion_when_recent_atr_jumps():
     )
     out = R.classify(nifty, None, vix=[12.0] * 200)
     assert out.volatility in ("volatility_expansion", "high_volatility")
+
+
+def test_evidence_is_json_safe_even_with_nan_inputs():
+    from app.services.agentic_regime_service import _finite
+
+    out = _finite({"a": float("nan"), "b": [1.0, float("inf")], "c": {"d": 2.5}})
+    assert out == {"a": None, "b": [1.0, None], "c": {"d": 2.5}}

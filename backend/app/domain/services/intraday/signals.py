@@ -59,13 +59,34 @@ def vwap_series(bars: list[Bar]) -> list[float]:
 
 # The first target sits 2.5 ATR away, so the reward-to-risk clears the engine's 2:1 minimum
 # with room. At exactly 2 ATR, rounding put intraday entries on the rejection line.
-TARGET_ATR_MULT = 2.5
+@dataclass(frozen=True)
+class StrategyParams:
+    """Per-strategy stop and target distances, in ATR multiples."""
+
+    stop_atr: float = 1.0
+    target_atr: float = 2.5  # 2.5 ATR keeps the reward-to-risk clear of the engine's 2:1 minimum
 
 
-def _levels(entry: float, atr: float, side: str) -> tuple[float, float]:
+# One entry per strategy. Defaults are the values used so far; edit a row to change one strategy.
+STRATEGY_PARAMS: dict[str, StrategyParams] = {}
+
+
+def strategy_params(name: str) -> StrategyParams:
+    return STRATEGY_PARAMS.get(name, StrategyParams())
+
+
+def set_strategy_params(name: str, params: StrategyParams) -> None:
+    if name not in STRATEGIES:
+        raise ValueError(f"unknown strategy: {name}")
+    if params.stop_atr <= 0 or params.target_atr <= 0:
+        raise ValueError("stop and target must be positive ATR multiples")
+    STRATEGY_PARAMS[name] = params
+
+
+def _levels(entry: float, atr: float, side: str, params: StrategyParams) -> tuple[float, float]:
     if side == "BUY":
-        return entry - atr, entry + TARGET_ATR_MULT * atr
-    return entry + atr, entry - TARGET_ATR_MULT * atr
+        return entry - params.stop_atr * atr, entry + params.target_atr * atr
+    return entry + params.stop_atr * atr, entry - params.target_atr * atr
 
 
 def _atr(bars: list[Bar]) -> float | None:
@@ -78,7 +99,7 @@ def _signal(name: str, side: str, bars: list[Bar], evidence: dict) -> Signal | N
     if atr is None or atr <= 0:
         return None
     entry = bars[-1].close
-    stop, target = _levels(entry, atr, side)
+    stop, target = _levels(entry, atr, side, strategy_params(name))
     return Signal(
         name,
         side,
@@ -333,3 +354,8 @@ def evaluate_all(bars: list[Bar]) -> list[Signal]:
         if sig is not None:
             out.append(sig)
     return out
+
+
+# Every strategy starts with the default parameters; the table can then be edited per strategy.
+for _name in STRATEGIES:
+    STRATEGY_PARAMS.setdefault(_name, StrategyParams())

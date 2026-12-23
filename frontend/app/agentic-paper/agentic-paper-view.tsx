@@ -10,6 +10,7 @@ import { MarketIntelPanel } from '@/app/market-intel/market-intel-view'
 import { BtstIntelPanel } from '@/app/btst-intel/btst-intel-view'
 import { SwingIntelPanel } from '@/components/swing-intel-panel'
 import { IntradayIntelPanel } from '@/components/intraday-intel-panel'
+import { BreadthPanel } from '@/components/breadth-panel'
 import { RealizedPnlChart } from '@/components/realized-pnl-chart'
 import {
   AGENTIC_BANNER,
@@ -535,6 +536,7 @@ export default function AgenticPaperView() {
               <section className="space-y-4">
                 <RegimeTab token={token} />
                 <MarketIntelPanel token={token} />
+                <BreadthPanel token={token} />
               </section>
             )}
             {tab === 'mtf' && <MtfTab token={token} />}

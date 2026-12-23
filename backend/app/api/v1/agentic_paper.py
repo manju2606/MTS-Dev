@@ -771,3 +771,11 @@ async def intraday_intel(db: DBSession) -> dict:
     from app.services import agentic_intraday_intel_service as ii
 
     return await ii.snapshot(db)
+
+
+@router.get("/breadth", dependencies=[Depends(_enabled)])
+async def breadth(db: DBSession) -> dict:
+    """Market-wide breadth, stock-level breadth and volume, the divergence flag, sector rotation."""
+    from app.services import agentic_breadth_service as bs
+
+    return await bs.snapshot(db)

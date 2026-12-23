@@ -7,7 +7,7 @@ previous close. Sector strength compares each sector's average N-day return with
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from app.domain.services.agentic_paper.regime import ema
 
@@ -22,6 +22,11 @@ class StockSeries:
     closes: list[float]
     highs: list[float]
     lows: list[float]
+    volumes: list[float] = field(default_factory=list)
+
+
+DIVERGENCE_MOVE_PCT = 0.3  # an index move smaller than this is flat, not a signal
+VOLUME_AVG_BARS = 20
 
 
 def _pct(n: int, d: int) -> float | None:
@@ -108,3 +113,100 @@ def sector_strength(
             }
         )
     return sorted(rows, key=lambda r: r["relative_to_index_pct"], reverse=True)
+
+
+def volume_breadth(series: list[StockSeries]) -> dict:
+    """Share of stocks above their 20-day average volume, and how many of those advanced."""
+    n = above = above_and_up = 0
+    for s in series:
+        v, c = s.volumes, s.closes
+        if len(v) < VOLUME_AVG_BARS + 1 or len(c) < 2:
+            continue
+        n += 1
+        avg = sum(v[-VOLUME_AVG_BARS - 1 : -1]) / VOLUME_AVG_BARS
+        if avg > 0 and v[-1] > avg:
+            above += 1
+            above_and_up += c[-1] > c[-2]
+    return {
+        "stocks": n,
+        "pct_volume_above_20d_avg": _pct(above, n),
+        "pct_heavy_volume_advancing": _pct(above_and_up, above),
+    }
+
+
+def divergence(index_pct: float | None, advancing: int, declining: int) -> dict:
+    """Flags an index move that most stocks do not share. Market-wide advances and declines."""
+    if index_pct is None or advancing + declining == 0:
+        return {"state": "unavailable", "message": "Index or market-wide breadth is not available."}
+    adv_share = advancing / (advancing + declining) * 100
+    if index_pct >= DIVERGENCE_MOVE_PCT and declining > advancing:
+        return {
+            "state": "narrow_rally",
+            "message": f"Index up {index_pct:.2f}% while {100 - adv_share:.0f}% of stocks fell. "
+            "A rally this narrow is fragile.",
+        }
+    if index_pct <= -DIVERGENCE_MOVE_PCT and advancing > declining:
+        return {
+            "state": "narrow_decline",
+            "message": f"Index down {abs(index_pct):.2f}% while {adv_share:.0f}% of stocks rose. "
+            "The fall is concentrated in a few stocks.",
+        }
+    return {"state": "aligned", "message": "Index move and market breadth agree."}
+
+
+def _ret(c: list[float], lag: int) -> float | None:
+    if len(c) <= lag or c[-1 - lag] == 0:
+        return None
+    return (c[-1] - c[-1 - lag]) / c[-1 - lag] * 100
+
+
+def sector_rotation(series: list[StockSeries], index_closes: list[float]) -> list[dict]:
+    """Per sector: day, week and month returns against the index, a state from day and week,
+    and the sector's breadth and volume today. States: leading, recovering, weakening,
+    deteriorating."""
+    idx = {lag: _ret(index_closes, lag) for lag in (1, 5, 20)}
+    by_sector: dict[str, list[StockSeries]] = defaultdict(list)
+    for s in series:
+        if s.sector:
+            by_sector[s.sector].append(s)
+    rows = []
+    for sector, members in sorted(by_sector.items()):
+        rel: dict[str, float | None] = {}
+        for label, lag in (("day", 1), ("week", 5), ("month", 20)):
+            rets = [r for r in (_ret(m.closes, lag) for m in members) if r is not None]
+            avg = sum(rets) / len(rets) if rets else None
+            index_ret = idx[lag]
+            rel[label] = None if avg is None or index_ret is None else round(avg - index_ret, 2)
+        day, week = rel["day"], rel["week"]
+        if day is None or week is None:
+            state = "insufficient_history"
+        elif day >= 0 and week >= 0:
+            state = "leading"
+        elif day >= 0 and week < 0:
+            state = "recovering"
+        elif day < 0 and week >= 0:
+            state = "weakening"
+        else:
+            state = "deteriorating"
+        adv = sum(1 for m in members if len(m.closes) >= 2 and m.closes[-1] > m.closes[-2])
+        dec = sum(1 for m in members if len(m.closes) >= 2 and m.closes[-1] < m.closes[-2])
+        vol_ratio = []
+        for m in members:
+            v = m.volumes
+            if len(v) >= VOLUME_AVG_BARS + 1:
+                avg = sum(v[-VOLUME_AVG_BARS - 1 : -1]) / VOLUME_AVG_BARS
+                if avg > 0:
+                    vol_ratio.append(v[-1] / avg)
+        rows.append(
+            {
+                "sector": sector,
+                "stocks": len(members),
+                "rel_day_pct": rel["day"],
+                "rel_week_pct": rel["week"],
+                "rel_month_pct": rel["month"],
+                "breadth_advancing_pct": _pct(adv, adv + dec),
+                "volume_ratio": round(sum(vol_ratio) / len(vol_ratio), 2) if vol_ratio else None,
+                "state": state,
+            }
+        )
+    return rows

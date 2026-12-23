@@ -7286,3 +7286,27 @@ export type IntradayIntel = {
   note: string
 }
 export const getIntradayIntel = (t: string) => agenticFetch<IntradayIntel>(t, '/intraday-intel')
+
+// Market breadth and sector rotation. Market-wide figures from NSE; stock-level figures from the stocks with stored history.
+export type BreadthSnapshot = {
+  as_of: string
+  market_wide: {
+    as_of: string | null; advancing: number | null; declining: number | null; unchanged: number | null
+    ad_ratio: number | null; new_52w_highs: number | null; new_52w_lows: number | null
+    benchmark_name: string | null; benchmark_pct: number | null
+  } | null
+  divergence: { state: string; message: string }
+  universe: { stocks_with_history: number; stocks_with_sector: number; note: string }
+  universe_breadth: {
+    stocks: number; advancing: number; declining: number; unchanged: number
+    advance_decline_ratio: number | null; pct_above_ema20: number | null; pct_above_ema50: number | null
+    pct_above_ema200: number | null; new_highs: number; new_lows: number
+  }
+  volume_breadth: { stocks: number; pct_volume_above_20d_avg: number | null; pct_heavy_volume_advancing: number | null }
+  sectors: {
+    sector: string; stocks: number; rel_day_pct: number | null; rel_week_pct: number | null
+    rel_month_pct: number | null; breadth_advancing_pct: number | null; volume_ratio: number | null; state: string
+  }[]
+  sources: { market_wide: boolean; index_history: boolean; stock_history: boolean }
+}
+export const getBreadth = (t: string) => agenticFetch<BreadthSnapshot>(t, '/breadth')

@@ -72,3 +72,39 @@ def test_summary_reports_intervals_and_whether_the_sample_is_enough():
     assert row["enough_sample"] is True
     assert row["hit_rate_ci95_pct"][0] < 50.0 < row["hit_rate_ci95_pct"][1]
     assert row["expectancy_ci95_r"][0] is not None
+
+
+def _loss(outcome, bars_held, post=False, atr=0.5):
+    return B.SimTrade("d", "A", "BUY", "vwap_breakout", 3, -1.0, outcome, bars_held, atr, post, 0.2)
+
+
+def test_quick_stop_is_a_false_breakout():
+    assert B.classify_loss(_loss("stop", 2)) == "false_breakout"
+
+
+def test_stop_followed_by_the_target_is_too_tight():
+    assert B.classify_loss(_loss("stop", 10, post=True)) == "stop_too_tight"
+
+
+def test_high_volatility_stop_is_excessive_volatility():
+    assert B.classify_loss(_loss("stop", 10, atr=1.5)) == "excessive_volatility"
+
+
+def test_slow_stop_without_reversal_is_an_adverse_move():
+    assert B.classify_loss(_loss("stop", 10, atr=0.5)) == "adverse_move"
+
+
+def test_time_exit_at_a_loss_is_no_follow_through_and_winners_are_not_classified():
+    assert B.classify_loss(_loss("time", 40)) == "no_follow_through"
+    win = B.SimTrade("d", "A", "BUY", "x", 3, 2.5, "target", 5, 0.5, False, 2.6)
+    assert B.classify_loss(win) is None
+
+
+def test_breakdown_counts_causes_and_flags_unavailable_ones():
+    trades = [_loss("stop", 1), _loss("stop", 10, post=True), _loss("time", 40)]
+    out = B.loss_breakdown(trades)
+    assert out["losing_trades"] == 3
+    assert out["causes"]["false_breakout"]["count"] == 1
+    assert out["causes"]["stop_too_tight"]["count"] == 1
+    assert out["causes"]["no_follow_through"]["share_pct"] == round(100 / 3, 1)
+    assert "news_event" in out["not_available"]

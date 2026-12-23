@@ -35,6 +35,10 @@ class SimTrade:
     score: int  # confirmations passed, 0..5
     r_multiple: float
     outcome: str  # target | stop | time
+    bars_held: int = 0
+    atr_pct: float = 0.0  # ATR at entry, as % of price
+    post_target: bool = False  # after a stop, did the price still reach the target that day?
+    max_favourable_r: float = 0.0  # best move in R during the trade
 
 
 def _rsi14(closes: list[float]) -> float | None:
@@ -75,6 +79,13 @@ def passes(bars: list[S.Bar], signals: list[S.Signal], side: str) -> bool:
     return trend_rsi_ok and volume_ok
 
 
+def _target_reached_after(bars: list[S.Bar], start: int, side: str, target: float) -> bool:
+    for b in bars[start + 1 :]:
+        if (side == "BUY" and b.high >= target) or (side == "SELL" and b.low <= target):
+            return True
+    return False
+
+
 def simulate_day(
     symbol: str, day: str, bars: list[S.Bar], last_entry_index: int
 ) -> SimTrade | None:
@@ -84,11 +95,8 @@ def simulate_day(
         signals = S.evaluate_all(window)
         if not signals:
             continue
-        side = (
-            "BUY"
-            if sum(s.side == "BUY" for s in signals) >= sum(s.side == "SELL" for s in signals)
-            else "SELL"
-        )
+        buys = sum(s.side == "BUY" for s in signals)
+        side = "BUY" if buys >= len(signals) - buys else "SELL"
         chosen = [s for s in signals if s.side == side]
         if not chosen or not passes(window, chosen, side):
             continue
@@ -97,56 +105,52 @@ def simulate_day(
         risk = abs(entry - stop)
         if risk <= 0:
             continue
+        score = conviction(window, chosen, side)
+        atr = float(sig.evidence.get("atr14", 0.0))
+        atr_pct = atr / entry * 100 if entry else 0.0
+        best = 0.0
         for j in range(i + 1, len(bars)):
             b = bars[j]
-            if side == "BUY":
-                if b.low <= stop:
-                    return SimTrade(
-                        day,
-                        symbol,
-                        side,
-                        sig.strategy,
-                        conviction(window, chosen, side),
-                        -1.0,
-                        "stop",
-                    )
-                if b.high >= target:
-                    r = abs(target - entry) / risk
-                    return SimTrade(
-                        day,
-                        symbol,
-                        side,
-                        sig.strategy,
-                        conviction(window, chosen, side),
-                        r,
-                        "target",
-                    )
-            else:
-                if b.high >= stop:
-                    return SimTrade(
-                        day,
-                        symbol,
-                        side,
-                        sig.strategy,
-                        conviction(window, chosen, side),
-                        -1.0,
-                        "stop",
-                    )
-                if b.low <= target:
-                    r = abs(entry - target) / risk
-                    return SimTrade(
-                        day,
-                        symbol,
-                        side,
-                        sig.strategy,
-                        conviction(window, chosen, side),
-                        r,
-                        "target",
-                    )
+            held = j - i
+            favourable = (b.high - entry) / risk if side == "BUY" else (entry - b.low) / risk
+            best = max(best, favourable)
+            stopped = b.low <= stop if side == "BUY" else b.high >= stop
+            hit = b.high >= target if side == "BUY" else b.low <= target
+            if stopped:
+                post = _target_reached_after(bars, j, side, target)
+                return SimTrade(
+                    day,
+                    symbol,
+                    side,
+                    sig.strategy,
+                    score,
+                    -1.0,
+                    "stop",
+                    held,
+                    atr_pct,
+                    post,
+                    round(best, 3),
+                )
+            if hit:
+                r = abs(target - entry) / risk
+                return SimTrade(
+                    day,
+                    symbol,
+                    side,
+                    sig.strategy,
+                    score,
+                    r,
+                    "target",
+                    held,
+                    atr_pct,
+                    False,
+                    round(best, 3),
+                )
         last = bars[-1].close
         r = ((last - entry) if side == "BUY" else (entry - last)) / risk
+        held = len(bars) - 1 - i
         return SimTrade(
-            day, symbol, side, sig.strategy, conviction(window, chosen, side), r, "time"
+            day, symbol, side, sig.strategy, score, r, "time", held, atr_pct, False, round(best, 3)
         )
     return None
 
@@ -200,4 +204,63 @@ def summarise(trades: list[SimTrade]) -> dict:
     return {
         "overall": row(trades),
         "by_score": {score: row(group) for score, group in sorted(by_score.items())},
+    }
+
+
+# ---- losing-trade classification -------------------------------------------------------------
+QUICK_STOP_BARS = 3  # stopped within 15 minutes: the breakout failed at once
+HIGH_ATR_PCT = 1.0  # ATR at or above this % of price counts as excessive volatility
+
+LOSS_CAUSES = (
+    "false_breakout",
+    "stop_too_tight",
+    "excessive_volatility",
+    "adverse_move",
+    "no_follow_through",
+)
+NOT_AVAILABLE_CAUSES = {
+    "weak_market_alignment": "needs index direction data at the entry bar (not stored)",
+    "sector_mismatch": "needs sector strength history (not stored)",
+    "news_event": "needs a corporate-event feed (not connected)",
+    "execution_slippage": "replay fills at the bar close, so no fill data exists",
+    "prediction_error": "needs the model's forecast per trade (not in this replay)",
+    "regime_mismatch": "needs the market regime at each trade (not in this replay)",
+}
+
+
+def classify_loss(t: SimTrade) -> str | None:
+    """The cause of a losing trade, using only what happened after entry. None for winners."""
+    if t.r_multiple >= 0:
+        return None
+    if t.outcome == "stop":
+        if t.bars_held <= QUICK_STOP_BARS:
+            return "false_breakout"
+        if t.post_target:
+            return "stop_too_tight"
+        if t.atr_pct >= HIGH_ATR_PCT:
+            return "excessive_volatility"
+        return "adverse_move"
+    return "no_follow_through"
+
+
+def loss_breakdown(trades: list[SimTrade]) -> dict:
+    """How the losing trades split by cause, overall and by strategy."""
+    losses = [t for t in trades if t.r_multiple < 0]
+    causes: dict[str, int] = {c: 0 for c in LOSS_CAUSES}
+    by_strategy: dict[str, dict[str, int]] = defaultdict(lambda: {c: 0 for c in LOSS_CAUSES})
+    for t in losses:
+        cause = classify_loss(t)
+        if cause is None:
+            continue
+        causes[cause] += 1
+        by_strategy[t.strategy][cause] += 1
+    total = len(losses)
+    return {
+        "losing_trades": total,
+        "causes": {
+            c: {"count": n, "share_pct": round(n / total * 100, 1) if total else None}
+            for c, n in causes.items()
+        },
+        "by_strategy": {k: dict(v) for k, v in sorted(by_strategy.items())},
+        "not_available": NOT_AVAILABLE_CAUSES,
     }

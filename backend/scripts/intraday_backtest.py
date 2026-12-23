@@ -111,6 +111,8 @@ def main(symbols: list[str]) -> None:
         "test_period": [ordered_days[split], ordered_days[-1]] if ordered_days else [],
         "selection": B.summarise(train),
         "out_of_sample": B.summarise(test),
+        "losses_selection": B.loss_breakdown(train),
+        "losses_out_of_sample": B.loss_breakdown(test),
         "note": "Replay on historical 5-minute bars. Not a forecast. Costs not included.",
     }
     print(json.dumps(report, indent=2))

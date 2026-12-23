@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import distinct, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.services.intelligence import breadth as B
@@ -64,7 +64,7 @@ async def _market_wide() -> dict[str, Any] | None:
 
 
 async def snapshot(db: AsyncSession) -> dict[str, Any]:
-    symbols = (await db.execute(select(distinct(MarketDailyOHLCVORM.symbol)))).scalars().all()
+    symbols = (await db.execute(select(MarketDailyOHLCVORM.symbol).distinct())).scalars().all()
     series: list[B.StockSeries] = []
     for sym in sorted(symbols):
         hist = await ms.load_history(db, sym)

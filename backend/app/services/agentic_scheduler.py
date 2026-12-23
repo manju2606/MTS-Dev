@@ -62,6 +62,41 @@ async def job_regime() -> None:
         await db.commit()
 
 
+async def job_daily_forecast_refresh() -> None:
+    """Before the post-market BTST step: refresh today's daily forecasts.
+
+    The BTST gate only accepts a forecast from the same trading day, so without this refresh
+    every BTST candidate is blocked. A missing champion raises and is recorded as FAILED.
+    """
+    if not is_trading_day(_today()):
+        return
+    from app.services import agentic_model_service as ms
+
+    async with AsyncSessionLocal() as db:
+        symbols = await scanner.last_good_universe(db) or []
+        if not symbols:
+            await svc.log_activity(
+                db,
+                "scheduler",
+                "FORECAST_REFRESH_SKIPPED",
+                None,
+                {"reason": "no universe available"},
+            )
+            await db.commit()
+            return
+        rows = await ms.record_forecasts(db, "daily", symbols)
+        written = sum(1 for r in rows if r.get("status") != "NO_DATA")
+        await svc.log_activity(
+            db,
+            "scheduler",
+            "FORECAST_REFRESHED",
+            None,
+            {"symbols": len(symbols), "written": written},
+        )
+        await db.commit()
+        log.info("agentic_forecast_refresh", symbols=len(symbols), written=written)
+
+
 async def job_pre_market() -> None:
     """Before the open: confirm NSE MCP is answering, so the session can trade on real prices."""
     if not is_trading_day(_today()):
@@ -346,6 +381,14 @@ AGENT_JOBS: list[dict] = [
         "func": lambda: job_regime(),
         "gate": _trading_day_gate,
         "trigger": dict(day_of_week="mon-fri", hour=8, minute=50),
+    },
+    {
+        "id": "agentic_forecast_refresh",
+        "label": "Daily forecast refresh (before post-market BTST)",
+        "schedule": "Mon-Fri 15:20",
+        "func": lambda: job_daily_forecast_refresh(),
+        "gate": _trading_day_gate,
+        "trigger": dict(day_of_week="mon-fri", hour=15, minute=20),
     },
     {
         "id": "agentic_pre_market",

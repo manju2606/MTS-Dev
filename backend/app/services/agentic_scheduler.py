@@ -339,6 +339,26 @@ async def job_btst_open() -> None:
         await db.commit()
 
 
+async def _record_btst_calls() -> None:
+    """Record today's eligible BTST calls and resolve earlier ones. Runs after the daily report and
+    never raises, so it cannot hold up the report."""
+    from app.services import agentic_btst_calls_service as calls
+    from app.services import agentic_btst_intel_service as bi
+
+    today = _today()
+    try:
+        async with AsyncSessionLocal() as db:
+            snap = await bi.snapshot(db, with_quotes=False)
+            recorded = await calls.record_calls(db, snap["candidates"], today)
+            resolved = await calls.resolve_open(db, today)
+            await svc.log_activity(
+                db, "scheduler", "BTST_CALLS_BOOK", detail={"recorded": recorded, **resolved}
+            )
+            await db.commit()
+    except Exception as exc:
+        log.warning("btst_calls_book_failed", error=str(exc)[:300])
+
+
 async def job_post_market() -> None:
     """After the close: validate the day's data, score past forecasts, record BTST candidates,
     send the daily report."""
@@ -362,6 +382,7 @@ async def job_post_market() -> None:
             dedupe_key=f"report_daily:{today}",
         )
         await db.commit()
+    await _record_btst_calls()
 
 
 async def job_weekly_report() -> None:

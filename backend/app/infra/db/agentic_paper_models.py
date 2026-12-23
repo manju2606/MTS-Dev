@@ -414,3 +414,32 @@ class ModelDriftEventORM(Base):
     threshold: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False)
     status: Mapped[str] = mapped_column(String(8), nullable=False)  # WATCH | ALERT
     detected_at: Mapped[datetime] = mapped_column(DateTime, default=ist_now)
+
+
+class BtstCallORM(Base):
+    """One BTST-intel call per symbol per day. Levels are absolute prices set from the call close.
+
+    Resolved on the next session: STOP, TARGET or TIME (exit at that session's close).
+    """
+
+    __tablename__ = "btst_calls"
+    __table_args__ = (
+        UniqueConstraint("symbol", "call_date", name="uq_btst_calls_symbol_day"),
+        Index("ix_btst_calls_call_date", "call_date"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    symbol: Mapped[str] = mapped_column(String(50), nullable=False)
+    call_date: Mapped[date] = mapped_column(Date, nullable=False)
+    call_price: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    stop: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    target: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    target_pct: Mapped[Decimal] = mapped_column(Numeric(9, 4), nullable=False)
+    target_days: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    score: Mapped[int] = mapped_column(Integer, nullable=False)
+    factors: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    status: Mapped[str] = mapped_column(String(10), nullable=False, default="OPEN")
+    exit_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    exit_price: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    return_pct: Mapped[Decimal | None] = mapped_column(Numeric(9, 4), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=ist_now, nullable=False)

@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infra.db.agentic_paper_models import ScannerRunORM
+from app.services import agentic_btst_calls_service as calls_svc
 from app.services import agentic_scoring_gates as gates
 
 VALIDATION_PATH = (
@@ -41,7 +42,25 @@ def rank_candidates(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     )
 
 
-async def snapshot(db: AsyncSession) -> dict[str, Any]:
+def _call_row(r: dict[str, Any], quote: dict[str, Any] | None) -> dict[str, Any]:
+    """One eligible call: LTP, call price, expected price and the target in days."""
+    ev = r.get("evidence") or {}
+    close, atr = ev.get("close"), ev.get("atr14")
+    lv = calls_svc.levels(float(close), float(atr)) if close and atr else None
+    return {
+        "symbol": r["symbol"],
+        "score": r["score"],
+        "ltp": quote["ltp"] if quote else None,
+        "ltp_change_pct": quote["change_pct"] if quote else None,
+        "call_price": close,
+        "stop": round(lv["stop"], 2) if lv else None,
+        "expected_price": round(lv["target"], 2) if lv else None,
+        "target_pct": round(lv["target_pct"], 2) if lv else None,
+        "target_days": 1,
+    }
+
+
+async def snapshot(db: AsyncSession, *, with_quotes: bool = True) -> dict[str, Any]:
     run = (
         (
             await db.execute(
@@ -70,10 +89,14 @@ async def snapshot(db: AsyncSession) -> dict[str, Any]:
                 "evidence": res.get("evidence") or {},
             }
         )
+    ranked = rank_candidates(rows)
+    eligible = [r for r in ranked if r["eligible"] and r["status"] == "ok"]
+    quotes = await calls_svc.live_quotes([r["symbol"] for r in eligible]) if with_quotes else {}
     return {
         "status": STATUS,
         "scan_started_at": run.started_at.isoformat() if run and run.started_at else None,
-        "candidates": rank_candidates(rows),
+        "calls": [_call_row(r, quotes.get(r["symbol"])) for r in eligible],
+        "candidates": ranked,
         "candidates_truncated": len(symbols) > MAX_CANDIDATES,
         "validation": load_validation(),
         "note": "Factor scores come from the existing BTST score. Gap risk is a heuristic.",

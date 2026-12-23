@@ -744,3 +744,14 @@ async def btst_intel(db: DBSession) -> dict:
     from app.services import agentic_btst_intel_service as bi
 
     return await bi.snapshot(db)
+
+
+@router.get("/btst-calls", dependencies=[Depends(_enabled)])
+async def btst_calls(
+    db: DBSession,
+    period: Literal["day", "week", "month", "year"] = "day",
+) -> dict:
+    """BTST call history for the day, week, month or year, with outcomes and a summary."""
+    from app.services import agentic_btst_calls_service as calls
+
+    return await calls.history(db, period, calls.now_date())

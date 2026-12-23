@@ -7173,6 +7173,17 @@ export type BtstIntel = {
     evidence: Record<string, number | null>
   }[]
   candidates_truncated: boolean
+  calls: {
+    symbol: string
+    score: number
+    ltp: number | null
+    ltp_change_pct: number | null
+    call_price: number | null
+    stop: number | null
+    expected_price: number | null
+    target_pct: number | null
+    target_days: number
+  }[]
   validation: {
     generated_on: string
     method: string
@@ -7192,3 +7203,35 @@ type BtstStat = {
   expectancy_ci95_r: [number, number]
 }
 export const getBtstIntel = (t: string) => agenticFetch<BtstIntel>(t, '/btst-intel')
+
+export type BtstCallHistory = {
+  period: 'day' | 'week' | 'month' | 'year'
+  from: string
+  to: string
+  summary: {
+    calls: number
+    open: number
+    closed: number
+    target: number
+    stop: number
+    time: number
+    win_rate_pct: number | null
+    avg_return_pct: number | null
+  }
+  calls: {
+    symbol: string
+    call_date: string
+    call_price: number
+    stop: number
+    target: number
+    target_pct: number
+    target_days: number
+    score: number
+    status: string
+    exit_date: string | null
+    exit_price: number | null
+    return_pct: number | null
+  }[]
+}
+export const getBtstCalls = (t: string, period: BtstCallHistory['period']) =>
+  agenticFetch<BtstCallHistory>(t, `/btst-calls?period=${period}`)

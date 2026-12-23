@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { NavBar } from '@/components/nav-bar'
-import { getBtstIntel, type BtstIntel } from '@/lib/api'
+import { getBtstCalls, getBtstIntel, type BtstCallHistory, type BtstIntel } from '@/lib/api'
 
 const FACTOR_LABELS: Record<string, string> = {
   close_near_high: 'Close near day high',
@@ -31,14 +31,23 @@ export default function BtstIntelView() {
   const router = useRouter()
   const [data, setData] = useState<BtstIntel | null>(null)
   const [err, setErr] = useState('')
+  const [period, setPeriod] = useState<BtstCallHistory['period']>('day')
+  const [history, setHistory] = useState<BtstCallHistory | null>(null)
+  const [token, setToken] = useState('')
 
   useEffect(() => {
     const t = localStorage.getItem('mts_token')
     if (!t) { router.replace('/login'); return }
+    setToken(t)
     getBtstIntel(t)
       .then(setData)
       .catch(e => setErr(e instanceof Error ? e.message : 'Failed to load BTST data'))
   }, [router])
+
+  useEffect(() => {
+    if (!token) return
+    getBtstCalls(token, period).then(setHistory).catch(() => setHistory(null))
+  }, [token, period])
 
   const v = data?.validation
 
@@ -78,6 +87,118 @@ export default function BtstIntelView() {
               })}
             </div>
             <p className="mt-3 text-xs text-gray-500">Period {v.period.join(' to ')} · out of sample from {v.out_of_sample_from}</p>
+          </section>
+        )}
+
+        {data && (
+          <section className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+            <h2 className="text-sm font-semibold">Eligible calls</h2>
+            <p className="mt-1 text-xs text-gray-500">
+              Call price is the close at the scan. Expected price is the target (2 ATR above the call). Stop is 1 ATR below. Target in days: 1 (next session).
+            </p>
+            {data.calls.length === 0 ? (
+              <p className="mt-3 text-xs text-gray-500">No eligible BTST calls in the latest scan.</p>
+            ) : (
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="text-gray-500">
+                    <tr>
+                      <th className="p-1">Symbol</th>
+                      <th className="p-1">LTP</th>
+                      <th className="p-1">Call price</th>
+                      <th className="p-1">Stop</th>
+                      <th className="p-1">Expected price</th>
+                      <th className="p-1">% target</th>
+                      <th className="p-1">Target (days)</th>
+                      <th className="p-1">Score</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.calls.map(c => (
+                      <tr key={c.symbol} className="border-t border-gray-100 dark:border-gray-800">
+                        <td className="p-1 font-medium">{c.symbol}</td>
+                        <td className="p-1">
+                          {c.ltp ?? '—'}
+                          {c.ltp_change_pct !== null && (
+                            <span className={c.ltp_change_pct >= 0 ? ' text-green-700' : ' text-red-700'}> ({pct(c.ltp_change_pct)})</span>
+                          )}
+                        </td>
+                        <td className="p-1">{c.call_price ?? '—'}</td>
+                        <td className="p-1">{c.stop ?? '—'}</td>
+                        <td className="p-1">{c.expected_price ?? '—'}</td>
+                        <td className="p-1">{c.target_pct !== null ? pct(c.target_pct) : '—'}</td>
+                        <td className="p-1">{c.target_days}</td>
+                        <td className="p-1">{c.score}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        )}
+
+        {data && (
+          <section className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold">Call history</h2>
+              <div className="flex gap-1">
+                {(['day', 'week', 'month', 'year'] as const).map(p => (
+                  <button
+                    key={p}
+                    onClick={() => setPeriod(p)}
+                    className={`rounded px-2 py-1 text-xs capitalize ${period === p ? 'bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900' : 'border border-gray-300 dark:border-gray-700'}`}
+                  >
+                    {p}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {history && (
+              <>
+                <p className="mt-2 text-xs text-gray-500">
+                  {history.from} to {history.to} · {history.summary.calls} calls · {history.summary.open} open ·
+                  {' '}target {history.summary.target} · stop {history.summary.stop} · time {history.summary.time} ·
+                  {' '}win rate {history.summary.win_rate_pct ?? '—'}% · average return {history.summary.avg_return_pct !== null ? pct(history.summary.avg_return_pct) : '—'}
+                </p>
+                {history.calls.length === 0 ? (
+                  <p className="mt-3 text-xs text-gray-500">No calls in this period.</p>
+                ) : (
+                  <div className="mt-3 overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="text-gray-500">
+                        <tr>
+                          <th className="p-1">Call date</th>
+                          <th className="p-1">Symbol</th>
+                          <th className="p-1">Call price</th>
+                          <th className="p-1">Stop</th>
+                          <th className="p-1">Target</th>
+                          <th className="p-1">Status</th>
+                          <th className="p-1">Exit</th>
+                          <th className="p-1">Return</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {history.calls.map(c => (
+                          <tr key={`${c.symbol}-${c.call_date}`} className="border-t border-gray-100 dark:border-gray-800">
+                            <td className="p-1">{c.call_date}</td>
+                            <td className="p-1 font-medium">{c.symbol}</td>
+                            <td className="p-1">{c.call_price}</td>
+                            <td className="p-1">{c.stop}</td>
+                            <td className="p-1">{c.target}</td>
+                            <td className="p-1">{c.status}</td>
+                            <td className="p-1">{c.exit_price !== null ? `${c.exit_price} (${c.exit_date})` : '—'}</td>
+                            <td className={`p-1 ${c.return_pct !== null && c.return_pct < 0 ? 'text-red-700' : c.return_pct !== null ? 'text-green-700' : ''}`}>
+                              {c.return_pct !== null ? pct(c.return_pct) : '—'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
+            )}
           </section>
         )}
 

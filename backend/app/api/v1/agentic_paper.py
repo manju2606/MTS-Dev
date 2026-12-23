@@ -810,3 +810,11 @@ async def execution_quality(
     from app.services import agentic_execution_service as ex
 
     return await ex.snapshot(db, period, calls.now_date())
+
+
+@router.get("/session-intel", dependencies=[Depends(_enabled)])
+async def session_intel() -> dict:
+    """Market opening gap and breadth, and closing position, breadth and sectors, from NSE."""
+    from app.services import agentic_session_service as ss
+
+    return await ss.snapshot()

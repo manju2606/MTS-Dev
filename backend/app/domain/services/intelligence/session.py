@@ -44,3 +44,33 @@ def opening_gap(prev_close: float, open_price: float) -> dict:
         "large": abs(gap) >= GAP_LARGE_PCT,
         "note": "Large gaps make stops less reliable: fills can be far from the stop level.",
     }
+
+
+CLOSE_NEAR_EDGE_PCT = 30.0  # closing in the bottom or top 30% of the day's range is "near" the edge
+
+
+def close_location(high: float, low: float, close: float) -> dict:
+    """Where the close sits in the day's range: 0 is the low, 100 the high."""
+    if high <= low:
+        return {"status": "no_range"}
+    pos = (close - low) / (high - low) * 100
+    if pos >= 100 - CLOSE_NEAR_EDGE_PCT:
+        label = "CLOSE_NEAR_HIGH"
+    elif pos <= CLOSE_NEAR_EDGE_PCT:
+        label = "CLOSE_NEAR_LOW"
+    else:
+        label = "CLOSE_MID_RANGE"
+    return {"status": "ok", "position_pct": round(pos, 1), "label": label}
+
+
+def breadth_share(advanced: int, declined: int) -> dict:
+    """Share of advancing stocks among those that moved."""
+    moved = advanced + declined
+    if moved <= 0:
+        return {"status": "no_moves"}
+    share = advanced / moved * 100
+    return {
+        "status": "ok",
+        "advancing_pct": round(share, 1),
+        "label": "BROAD_ADVANCE" if share >= 60 else "BROAD_DECLINE" if share <= 40 else "MIXED",
+    }

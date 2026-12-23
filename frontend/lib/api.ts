@@ -7368,3 +7368,28 @@ export type ExecutionQuality = {
 }
 export const getExecutionQuality = (t: string, period: string) =>
   agenticFetch<ExecutionQuality>(t, `/execution-quality?period=${period}`)
+
+// Market opening and closing intelligence from NSE's open and closing bell data.
+export type SessionIntel = {
+  as_of: string
+  opening: {
+    status: string; as_of?: string; live?: boolean; benchmark?: string | null; open?: number | null
+    previous_close?: number | null
+    gap?: { status: string; gap_pct?: number; type?: string; large?: boolean; note?: string }
+    breadth?: { status: string; advancing_pct?: number; label?: string }
+    top_indices?: { name: string | null; pct_change: number | null }[]
+    bottom_indices?: { name: string | null; pct_change: number | null }[]
+    usd_inr_futures?: number | null
+  }
+  closing: {
+    status: string; as_of?: string; final?: boolean; benchmark_close?: number | null
+    day_high?: number | null; day_low?: number | null; change_pct?: number | null
+    close_location?: { status: string; position_pct?: number; label?: string }
+    breadth?: { status: string; advancing_pct?: number; label?: string }
+    sectors_rose?: number | null; sectors_fell?: number | null
+    hero?: { name?: string; percChange?: number } | null; villain?: { name?: string; percChange?: number } | null
+    vix?: number | null; vix_change_pct?: number | null
+  }
+  note: string
+}
+export const getSessionIntel = (t: string) => agenticFetch<SessionIntel>(t, '/session-intel')

@@ -85,7 +85,8 @@ def _target2(entry: Decimal, target: Decimal, side: str) -> Decimal:
     return entry + distance * D("1.5")
 
 
-FETCH_BUDGET_SECONDS = 90.0
+# Most symbols must fit in this budget; the job limit is 240 seconds and quotes need room after it.
+FETCH_BUDGET_SECONDS = 120.0
 QUOTE_TIMEOUT_SECONDS = 15.0
 
 
@@ -124,6 +125,7 @@ async def intraday_entries(
     timings["fetch"] = round(time.monotonic() - t, 2)
     results: list[dict] = []
     entered_today: set[str] = set()
+    filled_today = await _filled_intraday_symbols(db, day)
     t = time.monotonic()
     for sym, bars, err in fetched:
         if err:
@@ -136,7 +138,11 @@ async def intraday_entries(
         for sig in signals:
             if sym in entered_today:
                 break  # one intraday entry per symbol per day
-            key = f"intraday:{sym}:{day}"
+            if sym in filled_today:
+                break  # a fill already exists today for this symbol
+            # Keyed per 5-minute slot: a rejected attempt must not block the next slot.
+            slot = datetime.now(IST).strftime("%H") + str(datetime.now(IST).minute // 5)
+            key = f"intraday:{sym}:{day}:{slot}"
             evidence = {
                 "strategy": sig.strategy,
                 "side": sig.side,
@@ -179,6 +185,23 @@ async def intraday_entries(
             )
     timings["evaluate"] = round(time.monotonic() - t, 2)
     return results
+
+
+async def _filled_intraday_symbols(db: AsyncSession, day: str) -> set[str]:
+    """Symbols that already have a filled intraday entry today."""
+    from sqlalchemy import select
+
+    from app.infra.db.agentic_paper_models import PaperOrderORM
+
+    start = datetime.fromisoformat(day)
+    rows = await db.execute(
+        select(PaperOrderORM.symbol).where(
+            PaperOrderORM.strategy == "INTRADAY",
+            PaperOrderORM.status.in_(["FILLED", "PARTIAL"]),
+            PaperOrderORM.created_at >= start,
+        )
+    )
+    return set(rows.scalars().all())
 
 
 async def _quote_bounded(symbol: str):

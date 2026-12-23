@@ -43,10 +43,15 @@ def vwap_series(bars: list[Bar]) -> list[float]:
     return out
 
 
+# The first target sits 2.5 ATR away, so the reward-to-risk clears the engine's 2:1 minimum
+# with room. At exactly 2 ATR, rounding put intraday entries on the rejection line.
+TARGET_ATR_MULT = 2.5
+
+
 def _levels(entry: float, atr: float, side: str) -> tuple[float, float]:
     if side == "BUY":
-        return entry - atr, entry + 2 * atr
-    return entry + atr, entry - 2 * atr
+        return entry - atr, entry + TARGET_ATR_MULT * atr
+    return entry + atr, entry - TARGET_ATR_MULT * atr
 
 
 def _atr(bars: list[Bar]) -> float | None:

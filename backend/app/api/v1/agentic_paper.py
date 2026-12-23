@@ -736,3 +736,11 @@ async def market_intel() -> dict:
     from app.services import agentic_market_intel_service as mi
 
     return await mi.snapshot()
+
+
+@router.get("/btst-intel", dependencies=[Depends(_enabled)])
+async def btst_intel(db: DBSession) -> dict:
+    """Today's BTST candidates with factor breakdown, next to the replay validation."""
+    from app.services import agentic_btst_intel_service as bi
+
+    return await bi.snapshot(db)

@@ -1,0 +1,135 @@
+{
+  "generated_on": "2026-12-23",
+  "method": "Daily-bar replay over about 80 trading days. Each day's decision uses only past bars; trades enter at the next open. The control applies the same trade rules to every day without the gate. The first two-thirds of days are selection; the rest are out of sample. Intervals are 95%: Wilson for win rate, normal for expectancy. Costs are not included.",
+  "verdict": "Neither gate beats its control out of sample. The BTST gate is negative in the selection period.",
+  "period": [
+    "2025-10-28",
+    "2026-01-14"
+  ],
+  "out_of_sample_from": "2025-12-18",
+  "gates": {
+    "btst": {
+      "selection": {
+        "trades": 234,
+        "hit_rate_pct": 42.7,
+        "hit_rate_ci95_pct": [
+          36.6,
+          49.1
+        ],
+        "expectancy_r": -0.099,
+        "expectancy_ci95_r": [
+          -0.168,
+          -0.029
+        ],
+        "enough_sample": true
+      },
+      "out_of_sample": {
+        "trades": 135,
+        "hit_rate_pct": 46.7,
+        "hit_rate_ci95_pct": [
+          38.5,
+          55.1
+        ],
+        "expectancy_r": 0.027,
+        "expectancy_ci95_r": [
+          -0.088,
+          0.142
+        ],
+        "enough_sample": true
+      }
+    },
+    "swing": {
+      "selection": {
+        "trades": 414,
+        "hit_rate_pct": 49.3,
+        "hit_rate_ci95_pct": [
+          44.5,
+          54.1
+        ],
+        "expectancy_r": 0.07,
+        "expectancy_ci95_r": [
+          -0.023,
+          0.163
+        ],
+        "enough_sample": true
+      },
+      "out_of_sample": {
+        "trades": 206,
+        "hit_rate_pct": 43.7,
+        "hit_rate_ci95_pct": [
+          37.1,
+          50.5
+        ],
+        "expectancy_r": 0.007,
+        "expectancy_ci95_r": [
+          -0.137,
+          0.151
+        ],
+        "enough_sample": true
+      }
+    }
+  },
+  "controls_same_rules_no_gate": {
+    "btst": {
+      "selection": {
+        "trades": 1152,
+        "hit_rate_pct": 47.1,
+        "hit_rate_ci95_pct": [
+          44.3,
+          50.0
+        ],
+        "expectancy_r": -0.012,
+        "expectancy_ci95_r": [
+          -0.046,
+          0.021
+        ],
+        "enough_sample": true
+      },
+      "out_of_sample": {
+        "trades": 608,
+        "hit_rate_pct": 46.1,
+        "hit_rate_ci95_pct": [
+          42.1,
+          50.0
+        ],
+        "expectancy_r": 0.015,
+        "expectancy_ci95_r": [
+          -0.038,
+          0.067
+        ],
+        "enough_sample": true
+      }
+    },
+    "swing": {
+      "selection": {
+        "trades": 1139,
+        "hit_rate_pct": 40.5,
+        "hit_rate_ci95_pct": [
+          37.7,
+          43.4
+        ],
+        "expectancy_r": 0.115,
+        "expectancy_ci95_r": [
+          0.036,
+          0.194
+        ],
+        "enough_sample": true
+      },
+      "out_of_sample": {
+        "trades": 607,
+        "hit_rate_pct": 34.4,
+        "hit_rate_ci95_pct": [
+          30.8,
+          38.3
+        ],
+        "expectancy_r": 0.001,
+        "expectancy_ci95_r": [
+          -0.109,
+          0.112
+        ],
+        "enough_sample": true
+      }
+    }
+  },
+  "note": "Daily-bar replay of the gate rules. Not a forecast. Costs not included."
+}

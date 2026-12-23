@@ -7159,3 +7159,36 @@ export type MarketIntel = {
   note: string
 }
 export const getMarketIntel = (t: string) => agenticFetch<MarketIntel>(t, '/market-intel')
+
+// BTST evidence: today's candidates with factor breakdown, next to the replay validation.
+export type BtstIntel = {
+  status: string
+  scan_started_at: string | null
+  candidates: {
+    symbol: string
+    status: string
+    score: number | null
+    eligible: boolean
+    factors: Record<string, boolean>
+    evidence: Record<string, number | null>
+  }[]
+  candidates_truncated: boolean
+  validation: {
+    generated_on: string
+    method: string
+    verdict: string
+    period: string[]
+    out_of_sample_from: string
+    gates: Record<'btst' | 'swing', Record<'selection' | 'out_of_sample', BtstStat>>
+    controls_same_rules_no_gate: Record<'btst' | 'swing', Record<'selection' | 'out_of_sample', BtstStat>>
+  }
+  note: string
+}
+type BtstStat = {
+  trades: number
+  hit_rate_pct: number
+  hit_rate_ci95_pct: [number, number]
+  expectancy_r: number
+  expectancy_ci95_r: [number, number]
+}
+export const getBtstIntel = (t: string) => agenticFetch<BtstIntel>(t, '/btst-intel')

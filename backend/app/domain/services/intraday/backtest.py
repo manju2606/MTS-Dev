@@ -39,6 +39,8 @@ class SimTrade:
     atr_pct: float = 0.0  # ATR at entry, as % of price
     post_target: bool = False  # after a stop, did the price still reach the target that day?
     max_favourable_r: float = 0.0  # best move in R during the trade
+    entry_index: int = -1  # bar index of the entry within the day's bars
+    entry_minute: int = -1  # minutes after midnight of the entry bar, IST (-1 if unknown)
 
 
 def _rsi14(closes: list[float]) -> float | None:
@@ -96,6 +98,7 @@ def simulate_day(
     last_entry_index: int,
     opening_range_start_index: int = 0,
     first_index: int = 0,
+    minutes: list[int] | None = None,
 ) -> SimTrade | None:
     """Replay one session (bars in order). Returns the first valid trade, or None.
 
@@ -144,6 +147,8 @@ def simulate_day(
                     atr_pct,
                     post,
                     round(best, 3),
+                    entry_index=i,
+                    entry_minute=(minutes[i] if minutes else -1),
                 )
             if hit:
                 r = abs(target - entry) / risk
@@ -159,12 +164,26 @@ def simulate_day(
                     atr_pct,
                     False,
                     round(best, 3),
+                    entry_index=i,
+                    entry_minute=(minutes[i] if minutes else -1),
                 )
         last = bars[-1].close
         r = ((last - entry) if side == "BUY" else (entry - last)) / risk
         held = len(bars) - 1 - i
         return SimTrade(
-            day, symbol, side, sig.strategy, score, r, "time", held, atr_pct, False, round(best, 3)
+            day,
+            symbol,
+            side,
+            sig.strategy,
+            score,
+            r,
+            "time",
+            held,
+            atr_pct,
+            False,
+            round(best, 3),
+            entry_index=i,
+            entry_minute=(minutes[i] if minutes else -1),
         )
     return None
 

@@ -60,7 +60,17 @@ OPEN_RANGE_START = dtime(9, 45)
 WARMUP_BARS = 30  # previous session's last bars, so indicators are ready from the open
 
 
-def sessions_for(symbol: str) -> dict[str, tuple[list[S.Bar], int, int, int]]:
+SessionData = tuple[list[S.Bar], int, int, int, list[int]]
+
+WINDOWS = [
+    ("09:15-10:15", 9 * 60 + 15, 10 * 60 + 15),
+    ("10:15-12:00", 10 * 60 + 15, 12 * 60),
+    ("12:00-13:30", 12 * 60, 13 * 60 + 30),
+    ("13:30-15:10", 13 * 60 + 30, 15 * 60 + 10),
+]
+
+
+def sessions_for(symbol: str) -> dict[str, SessionData]:
     """Per day: bars = previous session's tail (warm-up) + today's session, each labelled with its
     day. Also the index of the last bar that may start a trade (15:10), the first bar of 09:45,
     and where today's bars begin."""
@@ -82,7 +92,7 @@ def sessions_for(symbol: str) -> dict[str, tuple[list[S.Bar], int, int, int]]:
         )
         rows_by_day[day].append((ts.time(), bar))
     days = sorted(rows_by_day)
-    out: dict[str, tuple[list[S.Bar], int, int, int]] = {}
+    out: dict[str, SessionData] = {}
     for n, day in enumerate(days):
         rows = rows_by_day[day]
         warm = [bar for _, bar in rows_by_day[days[n - 1]][-WARMUP_BARS:]] if n > 0 else []
@@ -94,16 +104,16 @@ def sessions_for(symbol: str) -> dict[str, tuple[list[S.Bar], int, int, int]]:
             (first_index + i for i, (t, _) in enumerate(rows) if t >= OPEN_RANGE_START),
             len(bars),
         )
-        out[day] = (bars, last_entry, open_start, first_index)
+        warm_times = [t for t, _ in rows_by_day[days[n - 1]][-WARMUP_BARS:]] if n > 0 else []
+        minutes = [t.hour * 60 + t.minute for t in warm_times + [t for t, _ in rows]]
+        out[day] = (bars, last_entry, open_start, first_index, minutes)
     return out
 
 
-def replay(
-    sessions: dict[str, dict[str, tuple[list[S.Bar], int, int, int]]], variant: str
-) -> list[B.SimTrade]:
+def replay(sessions: dict[str, dict[str, SessionData]], variant: str) -> list[B.SimTrade]:
     trades: list[B.SimTrade] = []
     for sym, days in sessions.items():
-        for day, (bars, last_entry, open_start, first_index) in days.items():
+        for day, (bars, last_entry, open_start, first_index, minutes) in days.items():
             if last_entry < 0:
                 continue
             start = open_start if variant == "opening_after_0945" else 0
@@ -114,6 +124,7 @@ def replay(
                 last_entry_index=last_entry,
                 opening_range_start_index=start,
                 first_index=first_index,
+                minutes=minutes,
             )
             if trade is not None:
                 trades.append(trade)
@@ -130,8 +141,18 @@ def report_for(trades: list[B.SimTrade], train_days: set[str], test_days: set[st
     }
 
 
+def window_report(trades: list[B.SimTrade], test_days: set[str]) -> dict:
+    """Out-of-sample results by time of entry (IST). Each window is summarised on its own."""
+    test = [t for t in trades if t.day in test_days]
+    out: dict[str, dict] = {}
+    for label, start, end in WINDOWS:
+        group = [t for t in test if start <= t.entry_minute < end]
+        out[label] = B.summarise(group)
+    return out
+
+
 def main(symbols: list[str]) -> None:
-    sessions: dict[str, dict[str, tuple[list[S.Bar], int, int, int]]] = {}
+    sessions: dict[str, dict[str, SessionData]] = {}
     for i, sym in enumerate(symbols):
         try:
             data = sessions_for(sym)
@@ -155,6 +176,7 @@ def main(symbols: list[str]) -> None:
         "opening_after_0945": report_for(
             replay(sessions, "opening_after_0945"), train_days, test_days
         ),
+        "session_windows_out_of_sample": window_report(replay(sessions, "all_day"), test_days),
         "note": "Replay on historical 5-minute bars. Not a forecast. Costs not included.",
     }
     print(json.dumps(report, indent=2))

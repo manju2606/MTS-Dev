@@ -7421,8 +7421,20 @@ export type MtsProTrade = {
   quantity: number; status: string; exit_time: string | null; exit_price: number | null
   exit_reason: string | null; net_pnl: number | null
 }
-export const getMtsProLeaderboard = (t: string) => agenticFetch<MtsProLeaderboard>(t, '/mts-pro/leaderboard')
-export const getMtsProTrades = (t: string) => agenticFetch<MtsProTrade[]>(t, '/mts-pro/trades?limit=100')
+// MTS PRO has its own route, /api/v1/mts-pro, so it gets its own helper (not the agentic-paper one).
+async function mtsProFetch<T>(token: string, path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${BASE}/api/v1/mts-pro${path}`, {
+    ...init,
+    headers: { ...authHeaders(token), ...(init?.body ? { 'Content-Type': 'application/json' } : {}) },
+  })
+  if (!res.ok) {
+    const b = await res.json().catch(() => ({}))
+    throw new ApiError((b as { detail?: string }).detail ?? `Request failed (${res.status})`, res.status)
+  }
+  return res.json() as Promise<T>
+}
+export const getMtsProLeaderboard = (t: string) => mtsProFetch<MtsProLeaderboard>(t, '/leaderboard')
+export const getMtsProTrades = (t: string) => mtsProFetch<MtsProTrade[]>(t, '/trades?limit=100')
 
 // MTS PRO snapshot: agents, open positions and the watchlist from the latest cycle.
 export type MtsProSnapshot = {
@@ -7433,4 +7445,26 @@ export type MtsProSnapshot = {
     watchlist: { symbol: string; last: number; change_pct: number | null; vwap: number; rsi: number | null; trend: string; signals: string[]; bars: number[]; vwap_line: number[] }[]
   }
 }
-export const getMtsProSnapshot = (t: string) => agenticFetch<MtsProSnapshot>(t, '/mts-pro/snapshot')
+export const getMtsProSnapshot = (t: string) => mtsProFetch<MtsProSnapshot>(t, '/snapshot')
+
+// MTS PRO backtest runs: five-minute, last 60 days (data source limit).
+export type MtsProBacktestTrade = {
+  agent: string; symbol: string; day: string; side: string; fill: number; exit: number
+  outcome: string; r_net: number; pnl_inr: number
+}
+export type MtsProBacktestAgent = {
+  trades: number; win_rate_pct: number | null; expectancy_r: number | null; expectancy_gross_r?: number
+  average_cost_r?: number; profit_factor: number | null; pnl_inr: number; max_drawdown_inr: number
+  enough_sample: boolean
+}
+export type MtsProBacktest = {
+  id: string; status: 'RUNNING' | 'DONE' | 'FAILED'; error: string | null; created_at: string; finished_at: string | null
+  interval: string; lookback_days: number; symbols: number; days: number; first_day: string | null; last_day: string | null
+  cost_pct_round_trip: number; risk_per_trade_inr: number
+  summary: Record<string, MtsProBacktestAgent>
+  trades: MtsProBacktestTrade[]
+  note: string
+}
+export const getMtsProBacktestLatest = (t: string) => mtsProFetch<MtsProBacktest>(t, '/backtests/latest')
+export const startMtsProBacktest = (t: string) =>
+  mtsProFetch<{ id: string; status: string; already_running: boolean }>(t, '/backtests', { method: 'POST' })

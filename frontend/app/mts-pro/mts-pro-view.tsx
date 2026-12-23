@@ -3,7 +3,15 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { NavBar } from '@/components/nav-bar'
-import { getMtsProSnapshot, getMtsProTrades, type MtsProSnapshot, type MtsProTrade } from '@/lib/api'
+import {
+  getMtsProBacktestLatest,
+  getMtsProSnapshot,
+  getMtsProTrades,
+  startMtsProBacktest,
+  type MtsProBacktest,
+  type MtsProSnapshot,
+  type MtsProTrade,
+} from '@/lib/api'
 
 const money = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `₹${v.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`)
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${v.toFixed(1)}%`)
@@ -37,8 +45,155 @@ function StockChart({ stock, positions }: { stock: NonNullable<MtsProSnapshot['m
   )
 }
 
+function EquityCurve({ trades }: { trades: MtsProBacktest['trades'] }) {
+  const byDay = new Map<string, number>()
+  for (const t of trades) byDay.set(t.day, (byDay.get(t.day) ?? 0) + t.pnl_inr)
+  const days = [...byDay.keys()].sort()
+  let eq = 0
+  const pts = [0, ...days.map(d => (eq += byDay.get(d) ?? 0))]
+  if (pts.length < 2) return <p className="text-xs text-gray-500">The equity curve appears once there are trades.</p>
+  const W = 720
+  const H = 200
+  const lo = Math.min(0, ...pts)
+  const hi = Math.max(0, ...pts)
+  const span = hi - lo || 1
+  const x = (i: number) => (i / (pts.length - 1)) * W
+  const y = (v: number) => H - ((v - lo) / span) * H
+  const line = pts.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ')
+  return (
+    <div>
+      <p className="text-xs text-gray-500">Cumulative P&amp;L across all six agents, in rupees. Ends at {money(pts[pts.length - 1])}.</p>
+      <svg viewBox={`0 0 ${W} ${H}`} className="mt-2 w-full rounded border border-gray-100 dark:border-gray-800">
+        <line x1={0} x2={W} y1={y(0)} y2={y(0)} stroke="#94a3b8" strokeDasharray="4 3" />
+        <polyline points={line} fill="none" stroke={pts[pts.length - 1] >= 0 ? '#10b981' : '#ef4444'} strokeWidth="2" />
+      </svg>
+    </div>
+  )
+}
+
+function BacktestDashboard({ token }: { token: string }) {
+  const [run, setRun] = useState<MtsProBacktest | null>(null)
+  const [agentFilter, setAgentFilter] = useState<string>('ALL')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+
+  useEffect(() => {
+    if (!token) return
+    getMtsProBacktestLatest(token).then(setRun).catch(() => setRun(null))
+  }, [token])
+
+  useEffect(() => {
+    if (!run || run.status !== 'RUNNING') return
+    const id = setInterval(() => getMtsProBacktestLatest(token).then(setRun).catch(() => undefined), 15_000)
+    return () => clearInterval(id)
+  }, [run, token])
+
+  const start = async () => {
+    setBusy(true)
+    setMsg('')
+    try {
+      const r = await startMtsProBacktest(token)
+      setMsg(r.already_running ? 'A backtest is already running.' : 'Backtest started. It takes several minutes.')
+      setRun(await getMtsProBacktestLatest(token))
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : 'Could not start the backtest')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const trades = (run?.trades ?? []).filter(t => agentFilter === 'ALL' || t.agent === agentFilter)
+  const agents = run ? Object.keys(run.summary) : []
+
+  return (
+    <section className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-sm font-semibold">Backtest: five-minute bars, last 60 days</h2>
+          <p className="text-xs text-gray-500">
+            Six months of five-minute data is not available from the current source, so the window is 60 days. Costs are included.
+            P&amp;L is in rupees at the live risk per trade (₹400).
+          </p>
+        </div>
+        <button onClick={start} disabled={busy || run?.status === 'RUNNING'}
+          className="rounded bg-zinc-900 px-3 py-1.5 text-xs text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900">
+          {run?.status === 'RUNNING' ? 'Running…' : 'Run backtest'}
+        </button>
+      </div>
+      {msg && <p className="mt-2 text-xs text-gray-600">{msg}</p>}
+      {!run && <p className="mt-3 text-xs text-gray-500">No backtest has been run yet.</p>}
+      {run && (
+        <div className="mt-3 space-y-4">
+          <p className="text-xs text-gray-500">
+            Status {run.status}{run.error ? ` · ${run.error}` : ''} · {run.symbols} stocks · {run.days} trading days
+            {run.first_day ? ` · ${run.first_day} to ${run.last_day}` : ''} · run at {run.created_at.replace('T', ' ')}
+          </p>
+          {run.status === 'DONE' && (
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="text-gray-500">
+                    <tr><th className="p-1">Agent</th><th className="p-1">Trades</th><th className="p-1">Win rate</th><th className="p-1">Gross per trade</th><th className="p-1">Cost per trade</th><th className="p-1">Net per trade</th><th className="p-1">Profit factor</th><th className="p-1">P&amp;L</th><th className="p-1">Max drawdown</th><th className="p-1">Sample</th></tr>
+                  </thead>
+                  <tbody>
+                    {agents.map(a => {
+                      const s = run.summary[a]
+                      return (
+                        <tr key={a} className="border-t border-gray-100 dark:border-gray-800">
+                          <td className="p-1 font-medium">{a}</td>
+                          <td className="p-1">{s.trades}</td>
+                          <td className="p-1">{pct(s.win_rate_pct)}</td>
+                          <td className="p-1">{s.expectancy_gross_r ?? '—'} R</td>
+                          <td className="p-1">{s.average_cost_r ?? '—'} R</td>
+                          <td className="p-1">{s.expectancy_r ?? '—'} R</td>
+                          <td className="p-1">{s.profit_factor ?? '—'}</td>
+                          <td className={`p-1 ${s.pnl_inr < 0 ? 'text-red-600' : 'text-emerald-600'}`}>{money(s.pnl_inr)}</td>
+                          <td className="p-1">{money(s.max_drawdown_inr)}</td>
+                          <td className="p-1">{s.enough_sample ? 'enough' : 'too few'}</td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <EquityCurve trades={run.trades} />
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-semibold">Every trade ({trades.length})</h3>
+                  <select value={agentFilter} onChange={e => setAgentFilter(e.target.value)} className="rounded border border-gray-300 px-2 py-1 text-xs dark:border-gray-700 dark:bg-gray-900">
+                    <option value="ALL">All agents</option>
+                    {agents.map(a => <option key={a} value={a}>{a}</option>)}
+                  </select>
+                </div>
+                <div className="mt-2 max-h-96 overflow-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="sticky top-0 bg-white text-gray-500 dark:bg-gray-900">
+                      <tr><th className="p-1">Day</th><th className="p-1">Agent</th><th className="p-1">Stock</th><th className="p-1">Side</th><th className="p-1">Fill</th><th className="p-1">Exit</th><th className="p-1">Outcome</th><th className="p-1">Net R</th><th className="p-1">P&amp;L</th></tr>
+                    </thead>
+                    <tbody>
+                      {trades.map((t, i) => (
+                        <tr key={`${t.day}-${t.agent}-${t.symbol}-${i}`} className="border-t border-gray-100 dark:border-gray-800">
+                          <td className="p-1">{t.day}</td><td className="p-1">{t.agent}</td><td className="p-1 font-medium">{t.symbol}</td>
+                          <td className="p-1">{t.side}</td><td className="p-1">{t.fill}</td><td className="p-1">{t.exit}</td>
+                          <td className="p-1">{t.outcome}</td><td className="p-1">{t.r_net}</td>
+                          <td className={`p-1 ${t.pnl_inr < 0 ? 'text-red-600' : 'text-emerald-600'}`}>{money(t.pnl_inr)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
+
 export default function MtsProView() {
   const router = useRouter()
+  const [token, setToken] = useState('')
   const [snap, setSnap] = useState<MtsProSnapshot | null>(null)
   const [trades, setTrades] = useState<MtsProTrade[]>([])
   const [selected, setSelected] = useState<string | null>(null)
@@ -47,6 +202,7 @@ export default function MtsProView() {
   useEffect(() => {
     const t = localStorage.getItem('mts_token')
     if (!t) { router.replace('/login'); return }
+    setToken(t)
     const load = () => getMtsProSnapshot(t).then(setSnap).catch(e => setErr(e instanceof Error ? e.message : 'Failed to load MTS PRO'))
     load()
     getMtsProTrades(t).then(setTrades).catch(() => setTrades([]))
@@ -154,6 +310,8 @@ export default function MtsProView() {
             )}
           </section>
         )}
+
+        {token && <BacktestDashboard token={token} />}
 
         <section className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
           <h2 className="text-sm font-semibold">Recent trades</h2>

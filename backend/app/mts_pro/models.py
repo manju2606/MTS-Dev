@@ -6,8 +6,8 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import Date, DateTime, Integer, Numeric, String
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import Date, DateTime, Integer, Numeric, String, Text
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -49,3 +49,21 @@ class MtsProTrade(MtsProBase):
     gross_pnl: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
     cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
     net_pnl: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+
+
+class MtsProBacktest(MtsProBase):
+    __tablename__ = "mts_pro_backtests"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    status: Mapped[str] = mapped_column(String(12), nullable=False)  # RUNNING | DONE | FAILED
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    interval: Mapped[str] = mapped_column(String(8), nullable=False)
+    lookback_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    symbols: Mapped[int] = mapped_column(Integer, nullable=False)
+    days: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    first_day: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    last_day: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    summary: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    trades: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)

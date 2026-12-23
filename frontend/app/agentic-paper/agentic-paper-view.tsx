@@ -366,6 +366,11 @@ export default function AgenticPaperView() {
 
             {tab === 'overview' && (
               <section className="space-y-4">
+                <div className="flex justify-end">
+                  <a href="/agentic-insights?tab=winrate" className="text-xs font-medium text-blue-600 hover:underline">
+                    View win rate by strategy, exit and time of day →
+                  </a>
+                </div>
                 <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
                   <Stat label="Starting capital" value={money(overview.starting_capital)}  onClick={() => setTab('ledger')} />
                   <Stat label="Available cash" value={money(overview.available_cash)}  onClick={() => setTab('ledger')} />

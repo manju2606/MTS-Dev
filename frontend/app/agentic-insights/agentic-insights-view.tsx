@@ -682,6 +682,12 @@ export default function InsightsView() {
   const [tab, setTab] = useState<Tab>('regime')
   const [loadedAt, setLoadedAt] = useState<string>('')
 
+  // Deep link: /agentic-insights?tab=winrate opens that tab.
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get('tab')
+    if (wanted && TABS.some(t => t.id === wanted)) setTab(wanted as Tab)
+  }, [])
+
   useEffect(() => {
     const t = localStorage.getItem('mts_token')
     if (!t) { router.replace('/login'); return }

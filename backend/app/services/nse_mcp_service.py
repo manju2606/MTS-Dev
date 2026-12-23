@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from contextlib import nullcontext
 from dataclasses import asdict
 from datetime import datetime
 from typing import Any
@@ -152,7 +153,7 @@ async def _universe(warnings: list[str], today: str) -> tuple[list[dict], list[d
     return value_rows, gain_rows, loss_rows
 
 
-async def _enrich(symbol: str, warnings: list[str], sem: asyncio.Semaphore) -> StockSnapshot:
+async def _enrich(symbol: str, warnings: list[str], sem: asyncio.Semaphore | None) -> StockSnapshot:
     def bh(tool: str, label: str, **args: Any) -> Any:
         return _safe(
             warnings,
@@ -160,7 +161,7 @@ async def _enrich(symbol: str, warnings: list[str], sem: asyncio.Semaphore) -> S
             bhavcopy_client.call_tool(tool, {"symbol": symbol, **args}),
         )
 
-    async with sem:
+    async with sem if sem is not None else nullcontext():
         quote, ma20, ma50, ma200, hl, vol, perf, vola = await asyncio.gather(
             _safe(
                 warnings,
@@ -300,13 +301,37 @@ async def get_dashboard_status() -> dict[str, Any]:
     return {"status": "loading"}
 
 
+# One slow stock must not hold up the whole scan. A stock that runs past this limit is skipped
+# and recorded in the warnings; the rest of the universe is still returned.
+SYMBOL_TIMEOUT_SECONDS = 25.0
+
+
+async def _enrich_bounded(
+    symbol: str, warnings: list[str], sem: asyncio.Semaphore
+) -> StockSnapshot | None:
+    # The slot is taken first. The time limit then covers only this stock's own fetch, not
+    # the time it spends waiting in the queue for a slot.
+    async with sem:
+        try:
+            return await asyncio.wait_for(
+                _enrich(symbol, warnings, None), timeout=SYMBOL_TIMEOUT_SECONDS
+            )
+        except TimeoutError:
+            warnings.append(f"{symbol} skipped: no NSE data within {SYMBOL_TIMEOUT_SECONDS:.0f}s")
+            return None
+
+
 async def snapshot_for_symbols(
     symbols: list[str], concurrency: int = CONCURRENCY
 ) -> list[StockSnapshot]:
-    """Public: enrich a list of symbols with NSE MCP data. Failed fields are left as None."""
+    """Public: enrich a list of symbols with NSE MCP data. Failed fields are left as None.
+
+    Symbols that exceed SYMBOL_TIMEOUT_SECONDS are left out, not waited for.
+    """
     warnings: list[str] = []
     sem = asyncio.Semaphore(concurrency)
-    return list(await asyncio.gather(*(_enrich(s.upper(), warnings, sem) for s in symbols)))
+    results = await asyncio.gather(*(_enrich_bounded(s.upper(), warnings, sem) for s in symbols))
+    return [snap for snap in results if snap is not None]
 
 
 async def stock_detail(symbol: str) -> dict[str, Any]:

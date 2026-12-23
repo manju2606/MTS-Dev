@@ -64,8 +64,14 @@ def _fetch_sync(symbol: str) -> list[S.Bar]:
     ]
 
 
+FETCH_TIMEOUT_SECONDS = 20
+
+
 async def fetch_bars(symbol: str) -> list[S.Bar]:
-    return await asyncio.to_thread(_fetch_sync, symbol)
+    # yfinance has no timeout of its own; one slow symbol must not stall the whole scan.
+    return await asyncio.wait_for(
+        asyncio.to_thread(_fetch_sync, symbol), timeout=FETCH_TIMEOUT_SECONDS
+    )
 
 
 def _drift_pct(signal_price: float, live: Decimal) -> float:

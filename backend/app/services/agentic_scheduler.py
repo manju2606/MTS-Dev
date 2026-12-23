@@ -6,6 +6,8 @@ Each job opens its own database session and records its outcome in the activity 
 
 from __future__ import annotations
 
+import asyncio
+import time
 import uuid
 from datetime import date, datetime, timedelta
 from decimal import Decimal as D
@@ -60,6 +62,41 @@ async def job_regime() -> None:
             },
         )
         await db.commit()
+
+
+async def job_daily_forecast_refresh() -> None:
+    """Before the post-market BTST step: refresh today's daily forecasts.
+
+    The BTST gate only accepts a forecast from the same trading day, so without this refresh
+    every BTST candidate is blocked. A missing champion raises and is recorded as FAILED.
+    """
+    if not is_trading_day(_today()):
+        return
+    from app.services import agentic_model_service as ms
+
+    async with AsyncSessionLocal() as db:
+        symbols = await scanner.last_good_universe(db) or []
+        if not symbols:
+            await svc.log_activity(
+                db,
+                "scheduler",
+                "FORECAST_REFRESH_SKIPPED",
+                None,
+                {"reason": "no universe available"},
+            )
+            await db.commit()
+            return
+        rows = await ms.record_forecasts(db, "daily", symbols)
+        written = sum(1 for r in rows if r.get("status") != "NO_DATA")
+        await svc.log_activity(
+            db,
+            "scheduler",
+            "FORECAST_REFRESHED",
+            None,
+            {"symbols": len(symbols), "written": written},
+        )
+        await db.commit()
+        log.info("agentic_forecast_refresh", symbols=len(symbols), written=written)
 
 
 async def job_pre_market() -> None:
@@ -143,12 +180,25 @@ async def job_scan_cycle() -> None:
     now = datetime.now(IST)
     if not is_market_hours(now) or not _before_entry_cutoff(now):
         return
+    timings: dict[str, float] = {}
+    t0 = time.monotonic()
+    try:
+        await _scan_cycle(timings)
+    finally:
+        # Logged even when the job is cancelled at its time limit, so a slow stage is visible.
+        timings["total"] = round(time.monotonic() - t0, 2)
+        log.info("agentic_scan_timing", **timings)
+
+
+async def _scan_cycle(timings: dict[str, float]) -> None:
     async with AsyncSessionLocal() as db:
         if not await _engine_active(db):
             return
         p = await svc.get_or_create_portfolio(db)
+        t = time.monotonic()
         try:
             symbols = await scanner.default_universe(DEFAULT_UNIVERSE_LIMIT)
+            timings["universe"] = round(time.monotonic() - t, 2)
             source = "nse"
         except Exception as exc:
             symbols = await scanner.last_good_universe(db) or []
@@ -167,8 +217,12 @@ async def job_scan_cycle() -> None:
                 await db.commit()
                 return
         cfg = await insights.effective_config(db)
+        t = time.monotonic()
         scan = await scanner.run_scan(db, symbols, cfg=cfg)
+        timings["scan"] = round(time.monotonic() - t, 2)
+        t = time.monotonic()
         entries = await scanner.place_scan_entries(db, p, scan, cfg=cfg)
+        timings["entries"] = round(time.monotonic() - t, 2)
         await db.commit()
         log.info("agentic_scan_cycle", universe_source=source, entries=len(entries))
 
@@ -348,6 +402,14 @@ AGENT_JOBS: list[dict] = [
         "trigger": dict(day_of_week="mon-fri", hour=8, minute=50),
     },
     {
+        "id": "agentic_forecast_refresh",
+        "label": "Daily forecast refresh (before post-market BTST)",
+        "schedule": "Mon-Fri 15:20",
+        "func": lambda: job_daily_forecast_refresh(),
+        "gate": _trading_day_gate,
+        "trigger": dict(day_of_week="mon-fri", hour=15, minute=20),
+    },
+    {
         "id": "agentic_pre_market",
         "label": "Pre-market check",
         "schedule": "Mon-Fri 08:45",
@@ -447,6 +509,11 @@ async def _record_run(job_id: str, started: datetime, status: str, detail: str) 
         await db.commit()
 
 
+# A run that hangs (for example on an external call with no timeout) must not hold its job slot.
+# The scheduler runs one instance per job, so a hung run would silently skip every later slot.
+JOB_TIMEOUT_SECONDS = 240
+
+
 def _recorded(spec: dict):
     """Wrap a job so every run leaves a row: OK, SKIPPED (with reason), or FAILED (with error)."""
 
@@ -457,7 +524,7 @@ def _recorded(spec: dict):
             await _record_run(spec["id"], started, "SKIPPED", reason)
             return
         try:
-            await spec["func"]()
+            await asyncio.wait_for(spec["func"](), timeout=JOB_TIMEOUT_SECONDS)
             await _record_run(spec["id"], started, "OK", "ran")
         except Exception as exc:
             log.error("agentic_job_failed", job=spec["id"], error=str(exc)[:200])

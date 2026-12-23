@@ -7,6 +7,7 @@ Each day's regime is computed from bars up to that day only, so there is no look
 from __future__ import annotations
 
 import asyncio
+import math
 from datetime import date, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -31,7 +32,10 @@ def _fetch_sync(symbol: str, period: str) -> list[tuple[date, float, float, floa
     df = yf.Ticker(symbol).history(period=period, auto_adjust=False)
     rows = []
     for ts, r in df.iterrows():
-        rows.append((ts.date(), float(r["High"]), float(r["Low"]), float(r["Close"])))
+        values = (float(r["High"]), float(r["Low"]), float(r["Close"]))
+        if not all(math.isfinite(x) for x in values):
+            continue  # a missing bar from the provider is skipped, never stored as NaN
+        rows.append((ts.date(), values[0], values[1], values[2]))
     return rows
 
 
@@ -107,6 +111,17 @@ def history(series: dict, *, min_history: int = MIN_HISTORY) -> list[tuple[date,
     return out
 
 
+def _finite(obj: Any) -> Any:
+    """Replace NaN and infinity with None so the evidence is valid JSON for Postgres."""
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else None
+    if isinstance(obj, dict):
+        return {k: _finite(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_finite(v) for v in obj]
+    return obj
+
+
 async def store_history(db: AsyncSession, series: dict) -> int:
     rows = history(series)
     now = datetime.now(IST).replace(tzinfo=None)
@@ -116,7 +131,7 @@ async def store_history(db: AsyncSession, series: dict) -> int:
             trend=res.trend,
             volatility=res.volatility,
             confidence=res.confidence,
-            evidence=res.evidence,
+            evidence=_finite(res.evidence),
             computed_at=now,
         )
         stmt = stmt.on_conflict_do_update(

@@ -118,6 +118,8 @@ def summarise(trades: list[AgentTrade]) -> dict[str, Any]:
         ],
         "expectancy_r": round(mean, 3),
         "expectancy_ci95_r": [round(mean - h, 3), round(mean + h, 3)],
+        "expectancy_gross_r": round(sum(t.r_gross for t in trades) / n, 3),
+        "average_cost_r": round(sum(t.r_gross - t.r_net for t in trades) / n, 3),
         "profit_factor": round(sum(wins) / sum(losses), 2) if losses else None,
         "max_consecutive_losses": best,
         "enough_sample": n >= 30,

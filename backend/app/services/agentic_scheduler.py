@@ -6,6 +6,7 @@ Each job opens its own database session and records its outcome in the activity 
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import date, datetime, timedelta
 from decimal import Decimal as D
@@ -490,6 +491,11 @@ async def _record_run(job_id: str, started: datetime, status: str, detail: str) 
         await db.commit()
 
 
+# A run that hangs (for example on an external call with no timeout) must not hold its job slot.
+# The scheduler runs one instance per job, so a hung run would silently skip every later slot.
+JOB_TIMEOUT_SECONDS = 240
+
+
 def _recorded(spec: dict):
     """Wrap a job so every run leaves a row: OK, SKIPPED (with reason), or FAILED (with error)."""
 
@@ -500,7 +506,7 @@ def _recorded(spec: dict):
             await _record_run(spec["id"], started, "SKIPPED", reason)
             return
         try:
-            await spec["func"]()
+            await asyncio.wait_for(spec["func"](), timeout=JOB_TIMEOUT_SECONDS)
             await _record_run(spec["id"], started, "OK", "ran")
         except Exception as exc:
             log.error("agentic_job_failed", job=spec["id"], error=str(exc)[:200])

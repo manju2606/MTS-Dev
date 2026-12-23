@@ -25,6 +25,14 @@ from app.services import agentic_scoring_gates as gates
 IST = ZoneInfo("Asia/Kolkata")
 SOURCE_TIMEOUT_SECONDS = 15.0
 HISTORY_BARS = 260  # enough for the 200-day average and a 252-day high and low
+INDEX_TIMEOUT_SECONDS = 20.0  # Yahoo index history can stall; breadth must not wait on it
+
+
+async def _index_closes() -> list[float]:
+    try:
+        return await asyncio.wait_for(gates.nifty_closes(), timeout=INDEX_TIMEOUT_SECONDS)
+    except Exception:
+        return []
 
 
 async def _market_wide() -> dict[str, Any] | None:
@@ -73,7 +81,7 @@ async def snapshot(db: AsyncSession) -> dict[str, Any]:
                 volumes=[float(x) for x in tail["volume"]],
             )
         )
-    index_closes, market = await asyncio.gather(gates.nifty_closes(), _market_wide())
+    index_closes, market = await asyncio.gather(_index_closes(), _market_wide())
     index_pct = (
         market["benchmark_pct"] if market and market.get("benchmark_pct") is not None else None
     )

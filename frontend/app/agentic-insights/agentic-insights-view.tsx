@@ -16,6 +16,9 @@ import {
   type EarlyOpportunity,
   getModelLeaderboard,
   getModelDrift,
+  getWinRate,
+  type WinRateReport,
+  type WinRateStats,
   promoteModel,
   type ModelRow,
   type DriftReport,
@@ -28,12 +31,13 @@ import {
   type Optimizer,
 } from '@/lib/api'
 
-type Tab = 'regime' | 'mtf' | 'early' | 'models' | 'missed' | 'quality' | 'allocation' | 'optimizer'
+type Tab = 'regime' | 'mtf' | 'early' | 'models' | 'winrate' | 'missed' | 'quality' | 'allocation' | 'optimizer'
 const TABS: { id: Tab; label: string }[] = [
   { id: 'regime', label: 'Market regime' },
   { id: 'mtf', label: 'Multi-timeframe' },
   { id: 'early', label: 'Early radar' },
   { id: 'models', label: 'Model lab' },
+  { id: 'winrate', label: 'Win rate' },
   { id: 'missed', label: 'Missed opportunities' },
   { id: 'quality', label: 'Decision quality' },
   { id: 'allocation', label: 'Capital allocation' },
@@ -246,6 +250,72 @@ function EarlyTab({ token }: { token: string }) {
           )}
           <p className="text-gray-400">{data.source} · as of {data.as_of} IST</p>
         </div>
+      )}
+    </Panel>
+  )
+}
+
+function StatsRow({ label, s }: { label: string; s: WinRateStats }) {
+  const money = (v: number | null) => (v === null ? '—' : `${v >= 0 ? '+' : ''}₹${num(v, 0)}`)
+  return (
+    <tr className="border-t border-gray-100 dark:border-gray-800">
+      <td className="p-1 font-medium">{label}{!s.reliable && <span className="ml-1 text-[10px] text-amber-700">(few trades)</span>}</td>
+      <td className="p-1">{s.trades}</td>
+      <td className="p-1">{s.win_rate_pct === null ? '—' : `${s.win_rate_pct.toFixed(1)}%`}</td>
+      <td className="p-1">{money(s.avg_win)}</td>
+      <td className="p-1">{money(s.avg_loss)}</td>
+      <td className="p-1">{money(s.expectancy)}</td>
+      <td className="p-1">{s.profit_factor === null ? '—' : s.profit_factor.toFixed(2)}</td>
+      <td className={`p-1 ${s.net_pnl >= 0 ? 'text-green-700' : 'text-red-700'}`}>{money(s.net_pnl)}</td>
+    </tr>
+  )
+}
+
+function WinRateTab({ token }: { token: string }) {
+  const [data, setData] = useState<WinRateReport | null>(null)
+  const [err, setErr] = useState('')
+  const [loadedAt, setLoadedAt] = useState('')
+  useEffect(() => {
+    getWinRate(token)
+      .then(r => { setData(r); setLoadedAt(stamp(new Date())) })
+      .catch(e => setErr(e instanceof Error ? e.message : 'Failed to load'))
+  }, [token])
+  const head = (
+    <tr className="text-gray-500">
+      <th className="p-1">Group</th><th className="p-1">Trades</th><th className="p-1">Win rate</th>
+      <th className="p-1">Avg win</th><th className="p-1">Avg loss</th><th className="p-1">Expectancy</th>
+      <th className="p-1">Profit factor</th><th className="p-1">Net P&amp;L</th>
+    </tr>
+  )
+  const block = (title: string, rows: Record<string, WinRateStats>) => (
+    <div className="mt-4">
+      <div className="mb-1 text-xs font-medium">{title}</div>
+      {Object.keys(rows).length === 0 ? (
+        <p className="text-xs text-gray-500">No closed trades yet.</p>
+      ) : (
+        <table className="w-full text-left text-xs"><thead>{head}</thead><tbody>
+          {Object.entries(rows).map(([k, v]) => <StatsRow key={k} label={k} s={v} />)}
+        </tbody></table>
+      )}
+    </div>
+  )
+  return (
+    <Panel
+      title="Win rate"
+      note="Closed paper trades only. Groups under 30 trades are not yet reliable. Paper results are not a forecast."
+    >
+      {err && <p className="text-sm text-red-600">{err}</p>}
+      {!data && !err && <p className="text-sm text-gray-500">Loading…</p>}
+      {data && (
+        <>
+          <div className="mb-2 text-xs text-gray-500">Updated {loadedAt} IST</div>
+          <table className="w-full text-left text-xs"><thead>{head}</thead><tbody>
+            <StatsRow label="All trades" s={data.overall} />
+          </tbody></table>
+          {block("By strategy", data.by_strategy)}
+          {block("By exit reason", data.by_exit_reason)}
+          {block("By time of day", data.by_time_of_day)}
+        </>
       )}
     </Panel>
   )
@@ -645,6 +715,7 @@ export default function InsightsView() {
         {token && tab === 'mtf' && <MtfTab token={token} />}
         {token && tab === 'early' && <EarlyTab token={token} />}
         {token && tab === 'models' && <ModelsTab token={token} isAdmin={isAdmin} />}
+        {token && tab === 'winrate' && <WinRateTab token={token} />}
         {token && tab === 'missed' && <MissedTab token={token} />}
         {token && tab === 'quality' && <QualityTab token={token} />}
         {token && tab === 'allocation' && <AllocationTab token={token} />}

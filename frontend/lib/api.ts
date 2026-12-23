@@ -7130,3 +7130,18 @@ export async function refreshSession(): Promise<string | null> {
   if (body.refresh_token) window.localStorage.setItem('mts_refresh', body.refresh_token)
   return body.access_token
 }
+
+// Win-rate report for closed paper trades (paper results, not a forecast).
+export type WinRateStats = {
+  trades: number; wins: number; win_rate_pct: number | null; avg_win: number | null; avg_loss: number | null
+  expectancy: number | null; profit_factor: number | null; net_pnl: number; reliable: boolean
+}
+export type WinRateReport = {
+  overall: WinRateStats
+  by_strategy: Record<string, WinRateStats>
+  by_exit_reason: Record<string, WinRateStats>
+  by_time_of_day: Record<string, WinRateStats>
+  min_reliable_trades: number
+  note: string
+}
+export const getWinRate = (t: string) => agenticFetch<WinRateReport>(t, '/winrate')

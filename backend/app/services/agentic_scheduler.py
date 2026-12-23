@@ -7,6 +7,7 @@ Each job opens its own database session and records its outcome in the activity 
 from __future__ import annotations
 
 import asyncio
+import time
 import uuid
 from datetime import date, datetime, timedelta
 from decimal import Decimal as D
@@ -179,12 +180,25 @@ async def job_scan_cycle() -> None:
     now = datetime.now(IST)
     if not is_market_hours(now) or not _before_entry_cutoff(now):
         return
+    timings: dict[str, float] = {}
+    t0 = time.monotonic()
+    try:
+        await _scan_cycle(timings)
+    finally:
+        # Logged even when the job is cancelled at its time limit, so a slow stage is visible.
+        timings["total"] = round(time.monotonic() - t0, 2)
+        log.info("agentic_scan_timing", **timings)
+
+
+async def _scan_cycle(timings: dict[str, float]) -> None:
     async with AsyncSessionLocal() as db:
         if not await _engine_active(db):
             return
         p = await svc.get_or_create_portfolio(db)
+        t = time.monotonic()
         try:
             symbols = await scanner.default_universe(DEFAULT_UNIVERSE_LIMIT)
+            timings["universe"] = round(time.monotonic() - t, 2)
             source = "nse"
         except Exception as exc:
             symbols = await scanner.last_good_universe(db) or []
@@ -203,8 +217,12 @@ async def job_scan_cycle() -> None:
                 await db.commit()
                 return
         cfg = await insights.effective_config(db)
+        t = time.monotonic()
         scan = await scanner.run_scan(db, symbols, cfg=cfg)
+        timings["scan"] = round(time.monotonic() - t, 2)
+        t = time.monotonic()
         entries = await scanner.place_scan_entries(db, p, scan, cfg=cfg)
+        timings["entries"] = round(time.monotonic() - t, 2)
         await db.commit()
         log.info("agentic_scan_cycle", universe_source=source, entries=len(entries))
 

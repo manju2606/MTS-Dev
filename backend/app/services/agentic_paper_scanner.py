@@ -9,6 +9,8 @@ Data rules (never fabricated):
 
 from __future__ import annotations
 
+import asyncio
+import time
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
@@ -85,10 +87,17 @@ async def run_scan(
     db.add(run)
     await db.flush()
     try:
+        t = time.monotonic()
         snaps = (
             snapshots
             if snapshots is not None
             else await snapshot_for_symbols(universe, concurrency=SCAN_CONCURRENCY)
+        )
+        log.info(
+            "agentic_scan_snapshot",
+            seconds=round(time.monotonic() - t, 2),
+            requested=len(universe),
+            returned=len(snaps),
         )
         rows: list[dict] = []
         for snap in snaps:
@@ -248,7 +257,12 @@ async def place_scan_entries(
                         {"reason": blocked, "factors": swing.get("factors")},
                     )
                     continue
-            quote = await nse_quote(idea.symbol)
+            try:
+                quote = await asyncio.wait_for(
+                    nse_quote(idea.symbol), timeout=QUOTE_TIMEOUT_SECONDS
+                )
+            except TimeoutError:
+                quote = None
             if quote is None:
                 await record_health(db, "nse_mcp", False, "no NSE quote; no new paper orders")
                 await svc.log_activity(db, "execution", "DATA_UNAVAILABLE", idea.symbol)
@@ -293,6 +307,7 @@ async def latest_predictions(
 _UNIVERSE_CACHE: dict[int, tuple[float, list[str]]] = {}
 UNIVERSE_TTL = 3600
 SCAN_CONCURRENCY = 4
+QUOTE_TIMEOUT_SECONDS = 15.0
 
 
 async def default_universe(limit: int = 50) -> list[str]:

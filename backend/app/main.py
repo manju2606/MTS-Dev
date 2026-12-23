@@ -33,10 +33,16 @@ async def lifespan(app: FastAPI):
         # uvicorn worker.
         if await try_acquire_scheduler_lock():
             start_scheduler()
+        # MTS PRO runs its own scheduler, with its own lock, separate from the cron jobs above.
+        from app.mts_pro import scheduler as mts_pro_scheduler
+
+        await mts_pro_scheduler.start_if_leader()
     yield
     if settings.ENVIRONMENT != "testing":
         from app.core.scheduler import release_scheduler_lock, stop_scheduler
+        from app.mts_pro import scheduler as mts_pro_scheduler
 
+        mts_pro_scheduler.stop()
         stop_scheduler()
         await release_scheduler_lock()
 
@@ -103,6 +109,9 @@ async def audit_middleware(request, call_next):
 
 
 app.include_router(api_v1_router, prefix="/api/v1")
+from app.mts_pro.api import router as mts_pro_router  # noqa: E402
+
+app.include_router(mts_pro_router, prefix="/api/v1")
 
 # /metrics is scraped by Prometheus over the internal docker network directly
 # (http://backend:8000/metrics) -- nginx never proxies it, so it isn't

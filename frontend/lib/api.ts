@@ -7405,3 +7405,21 @@ export type Catalysts = {
   note: string
 }
 export const getCatalysts = (t: string) => agenticFetch<Catalysts>(t, '/catalysts')
+
+// MTS PRO: independent paper competition. Read-only; nothing here places an order.
+export type MtsProLeaderboard = {
+  agents: {
+    key: string; name: string; capital: number; open_positions: number
+    trades: number; net_pnl: number; net_return_pct: number | null; win_rate_pct: number | null
+    profit_factor: number | null; expectancy: number | null; max_drawdown: number; max_consecutive_losses: number
+    enough_sample: boolean
+  }[]
+  ranking_note: string
+}
+export type MtsProTrade = {
+  agent: string; symbol: string; side: string; entry_time: string; entry: number; stop: number; target: number
+  quantity: number; status: string; exit_time: string | null; exit_price: number | null
+  exit_reason: string | null; net_pnl: number | null
+}
+export const getMtsProLeaderboard = (t: string) => agenticFetch<MtsProLeaderboard>(t, '/mts-pro/leaderboard')
+export const getMtsProTrades = (t: string) => agenticFetch<MtsProTrade[]>(t, '/mts-pro/trades?limit=100')

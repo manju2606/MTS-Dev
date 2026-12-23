@@ -34,7 +34,7 @@ NOT_AVAILABLE: list[dict[str, str]] = [
     {"item": "Implied volatility", "reason": "No options feed is connected to this page."},
     {
         "item": "Options chain",
-        "reason": "The app has an options API, but its data source is not verified for this page.",
+        "reason": "An options API exists, but its data source is not verified here.",
     },
     {"item": "Futures rollover", "reason": "No derivatives feed is connected."},
     {"item": "Delivery volume", "reason": "No delivery-volume feed is connected."},

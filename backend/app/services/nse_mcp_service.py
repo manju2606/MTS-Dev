@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from contextlib import nullcontext
 from dataclasses import asdict
 from datetime import datetime
 from typing import Any
@@ -152,7 +153,7 @@ async def _universe(warnings: list[str], today: str) -> tuple[list[dict], list[d
     return value_rows, gain_rows, loss_rows
 
 
-async def _enrich(symbol: str, warnings: list[str], sem: asyncio.Semaphore) -> StockSnapshot:
+async def _enrich(symbol: str, warnings: list[str], sem: asyncio.Semaphore | None) -> StockSnapshot:
     def bh(tool: str, label: str, **args: Any) -> Any:
         return _safe(
             warnings,
@@ -160,7 +161,7 @@ async def _enrich(symbol: str, warnings: list[str], sem: asyncio.Semaphore) -> S
             bhavcopy_client.call_tool(tool, {"symbol": symbol, **args}),
         )
 
-    async with sem:
+    async with sem if sem is not None else nullcontext():
         quote, ma20, ma50, ma200, hl, vol, perf, vola = await asyncio.gather(
             _safe(
                 warnings,
@@ -308,13 +309,16 @@ SYMBOL_TIMEOUT_SECONDS = 25.0
 async def _enrich_bounded(
     symbol: str, warnings: list[str], sem: asyncio.Semaphore
 ) -> StockSnapshot | None:
-    try:
-        return await asyncio.wait_for(
-            _enrich(symbol, warnings, sem), timeout=SYMBOL_TIMEOUT_SECONDS
-        )
-    except TimeoutError:
-        warnings.append(f"{symbol} skipped: no NSE data within {SYMBOL_TIMEOUT_SECONDS:.0f}s")
-        return None
+    # The slot is taken first. The time limit then covers only this stock's own fetch, not
+    # the time it spends waiting in the queue for a slot.
+    async with sem:
+        try:
+            return await asyncio.wait_for(
+                _enrich(symbol, warnings, None), timeout=SYMBOL_TIMEOUT_SECONDS
+            )
+        except TimeoutError:
+            warnings.append(f"{symbol} skipped: no NSE data within {SYMBOL_TIMEOUT_SECONDS:.0f}s")
+            return None
 
 
 async def snapshot_for_symbols(

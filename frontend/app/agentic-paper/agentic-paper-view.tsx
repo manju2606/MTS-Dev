@@ -5,6 +5,7 @@ import { readPageCache, writePageCache } from '@/lib/page-cache'
 import { getResearchLtp } from '@/lib/api'
 import { useRouter } from 'next/navigation'
 import { NavBar } from '@/components/nav-bar'
+import { RealizedPnlChart } from '@/components/realized-pnl-chart'
 import {
   AGENTIC_BANNER,
   agenticControl,
@@ -142,22 +143,6 @@ function Table({ head, rows, empty = 'No records yet.', tradedCol, tradedSymbols
         </tbody>
       </table>
     </div>
-  )
-}
-
-function EquitySpark({ trades }: { trades: AgenticTrade[] }) {
-  const ordered = [...trades].reverse()
-  const pts: number[] = []
-  let cum = 0
-  for (const t of ordered) { cum += t.net_pnl ?? 0; pts.push(cum) }
-  if (pts.length < 2) return <p className="text-xs text-zinc-500">The cumulative P&amp;L chart appears after two closed trades.</p>
-  const min = Math.min(0, ...pts), max = Math.max(0, ...pts), span = max - min || 1
-  const w = 600, h = 120
-  const path = pts.map((v, i) => `${(i / (pts.length - 1)) * w},${h - ((v - min) / span) * h}`).join(' ')
-  return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="h-32 w-full rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
-      <polyline points={path} fill="none" stroke="#6366f1" strokeWidth="2" />
-    </svg>
   )
 }
 
@@ -385,8 +370,7 @@ export default function AgenticPaperView() {
                   <Stat label="Predictions scored" value={String(accuracy?.evaluated ?? 0)}  onClick={() => setTab('predictions')} />
                   <Stat label="Ledger" value={ledger?.reconciles ? 'Reconciled' : 'MISMATCH'} tone={ledger?.reconciles ? 'text-emerald-600' : 'text-red-500'}  onClick={() => setTab('ledger')} />
                 </div>
-                <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">Cumulative realized P&amp;L</h2>
-                <EquitySpark trades={trades} />
+                <RealizedPnlChart trades={trades} />
               </section>
             )}
 

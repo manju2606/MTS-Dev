@@ -204,7 +204,8 @@ export default function BtstIntelView() {
 
         {data && (
           <section className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
-            <h2 className="text-sm font-semibold">Today&apos;s BTST candidates</h2>
+            <h2 className="text-sm font-semibold">All BTST candidates from the scan</h2>
+            <p className="mt-1 text-xs text-gray-500">Levels are shown for every candidate. Eligible means the score passes the gate.</p>
             <p className="mt-1 text-xs text-gray-500">
               {data.scan_started_at ? `From the scan at ${new Date(data.scan_started_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST` : 'No successful scan yet.'}
               {data.candidates_truncated ? ` · showing the first ${data.candidates.length}` : ''}
@@ -219,7 +220,10 @@ export default function BtstIntelView() {
                       <th className="p-1">Symbol</th>
                       <th className="p-1">Score</th>
                       <th className="p-1">Eligible</th>
-                      <th className="p-1">Close</th>
+                      <th className="p-1">Call price</th>
+                      <th className="p-1">Stop</th>
+                      <th className="p-1">Target</th>
+                      <th className="p-1">% target</th>
                       <th className="p-1">Factors met</th>
                     </tr>
                   </thead>
@@ -229,7 +233,10 @@ export default function BtstIntelView() {
                         <td className="p-1 font-medium">{c.symbol}</td>
                         <td className="p-1">{c.score ?? '—'}</td>
                         <td className="p-1">{c.status !== 'ok' ? c.status : c.eligible ? 'yes' : 'no'}</td>
-                        <td className="p-1">{c.evidence.close ?? '—'}</td>
+                        <td className="p-1">{c.levels.call_price ?? '—'}</td>
+                        <td className="p-1">{c.levels.stop ?? '—'}</td>
+                        <td className="p-1">{c.levels.expected_price ?? '—'}</td>
+                        <td className="p-1">{c.levels.target_pct !== null ? pct(c.levels.target_pct) : '—'}</td>
                         <td className="p-1">
                           {Object.entries(c.factors).map(([k, ok]) => (
                             <span key={k} className={`mr-2 inline-block ${ok ? 'text-green-700' : 'text-gray-400'}`}>

@@ -7171,6 +7171,7 @@ export type BtstIntel = {
     eligible: boolean
     factors: Record<string, boolean>
     evidence: Record<string, number | null>
+    levels: { call_price: number | null; stop: number | null; expected_price: number | null; target_pct: number | null }
   }[]
   candidates_truncated: boolean
   calls: {

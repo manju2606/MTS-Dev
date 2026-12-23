@@ -42,6 +42,20 @@ def rank_candidates(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     )
 
 
+def _levels_for(ev: dict[str, Any]) -> dict[str, float | None]:
+    """Call price, stop, expected price and % target from the close and ATR (None if missing)."""
+    close, atr = ev.get("close"), ev.get("atr14")
+    if not close or not atr:
+        return {"call_price": None, "stop": None, "expected_price": None, "target_pct": None}
+    lv = calls_svc.levels(float(close), float(atr))
+    return {
+        "call_price": float(close),
+        "stop": round(lv["stop"], 2),
+        "expected_price": round(lv["target"], 2),
+        "target_pct": round(lv["target_pct"], 2),
+    }
+
+
 def _call_row(r: dict[str, Any], quote: dict[str, Any] | None) -> dict[str, Any]:
     """One eligible call: LTP, call price, expected price and the target in days."""
     ev = r.get("evidence") or {}
@@ -87,6 +101,7 @@ async def snapshot(db: AsyncSession, *, with_quotes: bool = True) -> dict[str, A
                 "eligible": bool(res.get("eligible")),
                 "factors": res.get("factors") or {},
                 "evidence": res.get("evidence") or {},
+                "levels": _levels_for(res.get("evidence") or {}),
             }
         )
     ranked = rank_candidates(rows)

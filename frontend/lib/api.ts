@@ -7423,3 +7423,14 @@ export type MtsProTrade = {
 }
 export const getMtsProLeaderboard = (t: string) => agenticFetch<MtsProLeaderboard>(t, '/mts-pro/leaderboard')
 export const getMtsProTrades = (t: string) => agenticFetch<MtsProTrade[]>(t, '/mts-pro/trades?limit=100')
+
+// MTS PRO snapshot: agents, open positions and the watchlist from the latest cycle.
+export type MtsProSnapshot = {
+  agents: MtsProLeaderboard['agents']
+  open_positions: { agent: string; symbol: string; side: string; entry: number; stop: number; target: number; quantity: number; entry_time: string }[]
+  market: {
+    as_of: string | null
+    watchlist: { symbol: string; last: number; change_pct: number | null; vwap: number; rsi: number | null; trend: string; signals: string[]; bars: number[]; vwap_line: number[] }[]
+  }
+}
+export const getMtsProSnapshot = (t: string) => agenticFetch<MtsProSnapshot>(t, '/mts-pro/snapshot')

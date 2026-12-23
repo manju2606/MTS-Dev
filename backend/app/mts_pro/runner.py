@@ -43,5 +43,8 @@ async def run_once(now: datetime | None = None) -> dict[str, int]:
             await store.record_opens(db, key, opens, now.replace(tzinfo=None), today)
             counts["opened"] += len(opens)
         await db.commit()
+    from app.mts_pro import snapshot as snap
+
+    snap.build(bars, now)
     log.info("mts_pro_cycle", **counts)
     return counts

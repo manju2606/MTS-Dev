@@ -188,3 +188,22 @@ async def recent_trades(db: AsyncSession, limit: int = 100) -> list[dict[str, An
 
 def market_time(now: datetime) -> time:
     return now.timetz().replace(tzinfo=None)
+
+
+async def open_positions(db: AsyncSession) -> list[dict[str, Any]]:
+    rows = (
+        (await db.execute(select(MtsProTrade).where(MtsProTrade.status == "OPEN"))).scalars().all()
+    )
+    return [
+        {
+            "agent": r.agent_key,
+            "symbol": r.symbol,
+            "side": r.side,
+            "entry": float(r.entry_price),
+            "stop": float(r.stop),
+            "target": float(r.target),
+            "quantity": r.quantity,
+            "entry_time": r.entry_time.isoformat(),
+        }
+        for r in rows
+    ]

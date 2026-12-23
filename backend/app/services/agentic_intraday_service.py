@@ -45,7 +45,7 @@ def _closed_only_rows(df) -> list:
     if last_start.tzinfo is None:
         now = now.replace(tzinfo=None)
     rows = df.iloc[:-1] if last_start + _bar_len() > now else df
-    return list(rows.itertuples())
+    return list(rows.iterrows())
 
 
 def _bar_len():
@@ -62,8 +62,15 @@ def _fetch_sync(symbol: str) -> list[S.Bar]:
     )
     rows = _closed_only_rows(df)
     return [
-        S.Bar(float(r.Open), float(r.High), float(r.Low), float(r.Close), float(r.Volume))
-        for r in rows
+        S.Bar(
+            float(r["Open"]),
+            float(r["High"]),
+            float(r["Low"]),
+            float(r["Close"]),
+            float(r["Volume"]),
+            session=ts.date().isoformat(),
+        )
+        for ts, r in rows
     ]
 
 
@@ -92,8 +99,15 @@ def _fetch_many_sync(symbols: list[str]) -> dict[str, list[S.Bar]]:
             continue
         sub = sub.dropna()
         out[sym] = [
-            S.Bar(float(r.Open), float(r.High), float(r.Low), float(r.Close), float(r.Volume))
-            for r in _closed_only_rows(sub)
+            S.Bar(
+                float(r["Open"]),
+                float(r["High"]),
+                float(r["Low"]),
+                float(r["Close"]),
+                float(r["Volume"]),
+                session=ts.date().isoformat(),
+            )
+            for ts, r in _closed_only_rows(sub)
         ]
     return out
 

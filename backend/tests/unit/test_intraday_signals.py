@@ -129,3 +129,18 @@ def test_breakdown_strategies_stay_quiet_in_a_flat_market():
 def test_downtrend_produces_sell_signals():
     sigs = S.evaluate_all(_down(80))
     assert any(sig.side == "SELL" for sig in sigs)
+
+
+def test_vwap_restarts_at_each_trading_day():
+    day1 = [S.Bar(100, 100, 100, 100, 1000, session="2026-12-21") for _ in range(5)]
+    day2 = [S.Bar(200, 200, 200, 200, 1000, session="2026-12-22") for _ in range(5)]
+    vwap = S.vwap_series(day1 + day2)
+    assert vwap[-1] == 200.0  # not pulled down by the previous day's 100
+
+
+def test_opening_range_uses_only_the_latest_session():
+    old = [S.Bar(50, 50.5, 49.5, 50, 1000, session="2026-12-21") for _ in range(5)]
+    today = [S.Bar(100, 100.5, 99.5, 100, 1000, session="2026-12-22") for _ in range(20)]
+    today.append(S.Bar(100, 102, 99.9, 101.5, 1000, session="2026-12-22"))
+    sig = S.opening_range_breakout(old + today)
+    assert sig is not None  # breaks today's opening range (100.5), not yesterday's (50.5)

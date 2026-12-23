@@ -19,6 +19,7 @@ class Bar:
     low: float
     close: float
     volume: float
+    session: str | None = None  # trading day; VWAP restarts and opening ranges use the latest day
 
 
 @dataclass(frozen=True)
@@ -31,11 +32,24 @@ class Signal:
     evidence: dict = field(default_factory=dict)
 
 
+def latest_session(bars: list[Bar]) -> list[Bar]:
+    """The bars of the most recent trading day. All bars when they carry no day label."""
+    if not bars or bars[-1].session is None:
+        return bars
+    last = bars[-1].session
+    start = next(i for i, b in enumerate(bars) if b.session == last)
+    return bars[start:]
+
+
 def vwap_series(bars: list[Bar]) -> list[float]:
-    """Session VWAP over the bars given (the caller passes one session)."""
+    """Intraday VWAP that restarts at each trading day (one day when the bars carry no label)."""
     out: list[float] = []
     pv = vol = 0.0
+    current: str | None = None
     for b in bars:
+        if b.session is not None and b.session != current:
+            pv = vol = 0.0
+            current = b.session
         typical = (b.high + b.low + b.close) / 3
         pv += typical * b.volume
         vol += b.volume
@@ -82,10 +96,11 @@ def _avg_volume(bars: list[Bar], n: int) -> float | None:
 
 
 def opening_range_breakout(bars: list[Bar], range_bars: int = 3) -> Signal | None:
-    """Close above the high of the first `range_bars` candles of the session."""
-    if len(bars) <= range_bars:
+    """Close above the high of the first `range_bars` candles of the latest session."""
+    today = latest_session(bars)
+    if len(today) <= range_bars:
         return None
-    hi = max(b.high for b in bars[:range_bars])
+    hi = max(b.high for b in today[:range_bars])
     if bars[-1].close > hi:
         return _signal("opening_range_breakout", "BUY", bars, {"range_high": hi})
     return None
@@ -215,10 +230,11 @@ def failed_breakout_reversal(bars: list[Bar], lookback: int = 20) -> Signal | No
 
 
 def opening_range_breakdown(bars: list[Bar], range_bars: int = 3) -> Signal | None:
-    """Mirror of the opening range breakout: close below the low of the first candles."""
-    if len(bars) <= range_bars:
+    """Mirror of the opening range breakout: close below the low of the first candles of the day."""
+    today = latest_session(bars)
+    if len(today) <= range_bars:
         return None
-    lo = min(b.low for b in bars[:range_bars])
+    lo = min(b.low for b in today[:range_bars])
     if bars[-1].close < lo:
         return _signal("opening_range_breakdown", "SELL", bars, {"range_low": lo})
     return None

@@ -95,13 +95,14 @@ def simulate_day(
     bars: list[S.Bar],
     last_entry_index: int,
     opening_range_start_index: int = 0,
+    first_index: int = 0,
 ) -> SimTrade | None:
     """Replay one session (bars in order). Returns the first valid trade, or None.
 
     Opening-range strategies may only enter from `opening_range_start_index` onward (for
     example the bar that starts at 09:45); other strategies are unaffected.
     """
-    for i in range(MIN_BARS, min(last_entry_index, len(bars) - 2) + 1):
+    for i in range(max(MIN_BARS, first_index), min(last_entry_index, len(bars) - 2) + 1):
         window = bars[: i + 1]
         signals = S.evaluate_all(window)
         if i < opening_range_start_index:

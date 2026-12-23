@@ -86,13 +86,26 @@ def _target_reached_after(bars: list[S.Bar], start: int, side: str, target: floa
     return False
 
 
+OPENING_RANGE_PREFIX = "opening_range"
+
+
 def simulate_day(
-    symbol: str, day: str, bars: list[S.Bar], last_entry_index: int
+    symbol: str,
+    day: str,
+    bars: list[S.Bar],
+    last_entry_index: int,
+    opening_range_start_index: int = 0,
 ) -> SimTrade | None:
-    """Replay one session (bars in order). Returns the first valid trade, or None."""
+    """Replay one session (bars in order). Returns the first valid trade, or None.
+
+    Opening-range strategies may only enter from `opening_range_start_index` onward (for
+    example the bar that starts at 09:45); other strategies are unaffected.
+    """
     for i in range(MIN_BARS, min(last_entry_index, len(bars) - 2) + 1):
         window = bars[: i + 1]
         signals = S.evaluate_all(window)
+        if i < opening_range_start_index:
+            signals = [sig for sig in signals if not sig.strategy.startswith(OPENING_RANGE_PREFIX)]
         if not signals:
             continue
         buys = sum(s.side == "BUY" for s in signals)

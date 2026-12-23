@@ -108,3 +108,11 @@ def test_breakdown_counts_causes_and_flags_unavailable_ones():
     assert out["causes"]["stop_too_tight"]["count"] == 1
     assert out["causes"]["no_follow_through"]["share_pct"] == round(100 / 3, 1)
     assert "news_event" in out["not_available"]
+
+
+def test_opening_range_entries_wait_for_the_start_index():
+    bars = _uptrend_with_breakout()
+    early = B.simulate_day("AAA", "d", bars, last_entry_index=30, opening_range_start_index=0)
+    late = B.simulate_day("AAA", "d", bars, last_entry_index=30, opening_range_start_index=31)
+    assert early is not None and early.strategy.startswith("opening_range")
+    assert late is None or not late.strategy.startswith("opening_range")

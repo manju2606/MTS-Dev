@@ -54,14 +54,18 @@ DEFAULT = [
 ]
 
 
-def sessions_for(symbol: str) -> dict[str, tuple[list[S.Bar], int]]:
-    """Per day: the session's bars and the index of the last bar that may start a trade."""
+OPEN_RANGE_START = dtime(9, 45)
+
+
+def sessions_for(symbol: str) -> dict[str, tuple[list[S.Bar], int, int]]:
+    """Per day: the session's bars, the last bar that may start a trade (15:10), and the first
+    bar that starts at 09:45 (the earliest entry for the opening-range variant)."""
     df = yf.Ticker(f"{symbol}.NS").history(period="60d", interval="5m", auto_adjust=False)
     if df is None or len(df) == 0:
         return {}
     df = df.dropna()
     df.index = df.index.tz_convert(IST)
-    bars_by_day: dict[str, list[tuple[dtime, S.Bar]]] = defaultdict(list)
+    rows_by_day: dict[str, list[tuple[dtime, S.Bar]]] = defaultdict(list)
     for ts, r in df.iterrows():
         bar = S.Bar(
             float(r["Open"]),
@@ -70,49 +74,69 @@ def sessions_for(symbol: str) -> dict[str, tuple[list[S.Bar], int]]:
             float(r["Close"]),
             float(r["Volume"]),
         )
-        bars_by_day[ts.date().isoformat()].append((ts.time(), bar))
-    out: dict[str, tuple[list[S.Bar], int]] = {}
-    for day, rows in bars_by_day.items():
+        rows_by_day[ts.date().isoformat()].append((ts.time(), bar))
+    out: dict[str, tuple[list[S.Bar], int, int]] = {}
+    for day, rows in rows_by_day.items():
         bars = [bar for _, bar in rows]
         allowed = [i for i, (t, _) in enumerate(rows) if t <= ENTRY_CUTOFF]
         last_entry = allowed[-1] if allowed else -1
-        out[day] = (bars, last_entry)
+        open_start = next((i for i, (t, _) in enumerate(rows) if t >= OPEN_RANGE_START), len(rows))
+        out[day] = (bars, last_entry, open_start)
     return out
 
 
-def main(symbols: list[str]) -> None:
+def replay(
+    sessions: dict[str, dict[str, tuple[list[S.Bar], int, int]]], variant: str
+) -> list[B.SimTrade]:
     trades: list[B.SimTrade] = []
-    days_seen: set[str] = set()
+    for sym, days in sessions.items():
+        for day, (bars, last_entry, open_start) in days.items():
+            if last_entry < 0:
+                continue
+            start = open_start if variant == "opening_after_0945" else 0
+            trade = B.simulate_day(
+                sym, day, bars, last_entry_index=last_entry, opening_range_start_index=start
+            )
+            if trade is not None:
+                trades.append(trade)
+    return trades
+
+
+def report_for(trades: list[B.SimTrade], train_days: set[str], test_days: set[str]) -> dict:
+    train = [t for t in trades if t.day in train_days]
+    test = [t for t in trades if t.day in test_days]
+    return {
+        "selection": B.summarise(train),
+        "out_of_sample": B.summarise(test),
+        "losses_out_of_sample": B.loss_breakdown(test),
+    }
+
+
+def main(symbols: list[str]) -> None:
+    sessions: dict[str, dict[str, tuple[list[S.Bar], int, int]]] = {}
     for i, sym in enumerate(symbols):
         try:
-            sessions = sessions_for(sym)
+            data = sessions_for(sym)
         except Exception as exc:
             print(f"skip {sym}: {exc}", file=sys.stderr)
             continue
-        for day, (bars, last_entry) in sessions.items():
-            days_seen.add(day)
-            if last_entry < 0:
-                continue
-            trade = B.simulate_day(sym, day, bars, last_entry_index=last_entry)
-            if trade is not None:
-                trades.append(trade)
+        if data:
+            sessions[sym] = data
         if i < len(symbols) - 1:
             time.sleep(PAUSE_SECONDS)
 
-    ordered_days = sorted(days_seen)
-    split = int(len(ordered_days) * 2 / 3)
-    train_days = set(ordered_days[:split])
-    train = [t for t in trades if t.day in train_days]
-    test = [t for t in trades if t.day not in train_days]
+    days = sorted({day for data in sessions.values() for day in data})
+    split = int(len(days) * 2 / 3)
+    train_days, test_days = set(days[:split]), set(days[split:])
     report = {
-        "symbols_requested": len(symbols),
-        "days": len(ordered_days),
-        "selection_period": [ordered_days[0], ordered_days[split - 1]] if split else [],
-        "test_period": [ordered_days[split], ordered_days[-1]] if ordered_days else [],
-        "selection": B.summarise(train),
-        "out_of_sample": B.summarise(test),
-        "losses_selection": B.loss_breakdown(train),
-        "losses_out_of_sample": B.loss_breakdown(test),
+        "symbols_fetched": len(sessions),
+        "days": len(days),
+        "selection_period": [days[0], days[split - 1]] if split else [],
+        "test_period": [days[split], days[-1]] if days else [],
+        "baseline": report_for(replay(sessions, "all_day"), train_days, test_days),
+        "opening_after_0945": report_for(
+            replay(sessions, "opening_after_0945"), train_days, test_days
+        ),
         "note": "Replay on historical 5-minute bars. Not a forecast. Costs not included.",
     }
     print(json.dumps(report, indent=2))

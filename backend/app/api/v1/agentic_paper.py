@@ -719,3 +719,12 @@ async def model_drift(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     await db.commit()
     return out
+
+
+@router.get("/winrate", dependencies=[Depends(_enabled)])
+async def winrate(db: DBSession) -> dict:
+    """Win rate, expectancy and profit factor of closed paper trades, by strategy, exit and time."""
+    from app.domain.services.analytics.winrate import win_rate_report
+
+    trades = await svc.closed_trades_for_report(db)
+    return win_rate_report(trades)

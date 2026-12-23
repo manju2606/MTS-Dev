@@ -7154,6 +7154,7 @@ export type MarketIntel = {
   top_indices: MarketIntel['indices']
   bottom_indices: MarketIntel['indices']
   movers: { symbol: string; move_pct: number; ltp: number | null }[]
+  vix: { last: number | null; pct_change: number | null } | null
   sources: { breadth: boolean; indices: boolean; movers: boolean }
   note: string
 }

@@ -93,6 +93,14 @@ export default function MarketIntelView() {
                       <div>Declining <b className="text-red-700">{b.declines}</b></div>
                       <div>Unchanged <b>{b.unchanged}</b></div>
                       <div>Advance/decline ratio <b>{b.ad_ratio ?? '—'}</b></div>
+                      {data.vix && (
+                        <div>
+                          India VIX <b>{data.vix.last ?? '—'}</b>
+                          {data.vix.pct_change !== null && (
+                            <span className={data.vix.pct_change >= 0 ? 'text-red-700' : 'text-green-700'}> ({pct(data.vix.pct_change)})</span>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                 ) : <p className="text-xs text-gray-500">No breadth data.</p>}

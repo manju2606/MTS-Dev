@@ -799,3 +799,14 @@ async def global_markets() -> dict:
     from app.services import agentic_global_service as gs
 
     return await gs.snapshot()
+
+
+@router.get("/execution-quality", dependencies=[Depends(_enabled)])
+async def execution_quality(
+    db: DBSession, period: Literal["day", "week", "month", "year"] = "week"
+) -> dict:
+    """Fill rate, simulated slippage, fees, rejects and reject reasons for the paper orders."""
+    from app.services import agentic_btst_calls_service as calls
+    from app.services import agentic_execution_service as ex
+
+    return await ex.snapshot(db, period, calls.now_date())

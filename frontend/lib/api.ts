@@ -7352,3 +7352,19 @@ export type GlobalMarkets = {
   note: string
 }
 export const getGlobalMarkets = (t: string) => agenticFetch<GlobalMarkets>(t, '/global-markets')
+
+// Execution quality of paper orders: fill rate, simulated slippage, fees, rejects and reasons.
+export type ExecBlock = {
+  orders: number; filled: number; partial: number; rejected: number; fill_rate_pct: number | null
+  avg_slippage_bps: number | null; worst_slippage_bps: number | null
+  fees_total: number; fees_bps_of_notional: number | null
+}
+export type ExecutionQuality = {
+  period: string; from: string; to: string
+  overall: ExecBlock
+  by_strategy: Record<string, ExecBlock>
+  reject_reasons: { reason: string; count: number }[]
+  note: string
+}
+export const getExecutionQuality = (t: string, period: string) =>
+  agenticFetch<ExecutionQuality>(t, `/execution-quality?period=${period}`)

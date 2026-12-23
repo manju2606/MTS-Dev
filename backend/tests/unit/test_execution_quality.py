@@ -1,59 +1,56 @@
-from decimal import Decimal
-
-from app.domain.services.execution_quality import OrderRecord, slippage_bps, summarise
-
-D = Decimal
+from app.domain.services.analytics.execution_quality import OrderRow, slippage_bps, summarise
 
 
-def _o(**kw):
+def _row(**kw):
     base = dict(
-        strategy="INTRADAY",
         side="BUY",
+        strategy="S",
         status="FILLED",
-        requested_qty=10,
-        filled_qty=10,
-        expected_price=D("100"),
-        executed_price=D("100"),
-        fees=D("5"),
+        requested_price=100.0,
+        executed_price=100.05,
+        filled_quantity=10,
+        fees=5.0,
+        reason=None,
     )
     base.update(kw)
-    return OrderRecord(**base)
+    return OrderRow(**base)
 
 
-def test_slippage_is_positive_when_the_fill_is_worse():
-    assert slippage_bps("BUY", D("100"), D("100.10")) == D("10")
-    assert slippage_bps("SELL", D("100"), D("99.90")) == D("10")
-    assert slippage_bps("BUY", D("100"), D("99.90")) == D("-10")
+def test_buy_above_requested_is_positive_cost():
+    assert slippage_bps(_row(executed_price=100.05)) == 5.0
 
 
-def test_fill_and_reject_rates():
-    out = summarise(
-        [
-            _o(),
-            _o(status="REJECTED", filled_qty=0, executed_price=None),
-            _o(status="PARTIAL", filled_qty=4),
-        ]
-    )
-    s = out["INTRADAY"]
-    assert s["orders"] == 3
-    assert s["fill_rate_pct"] == 66.67
-    assert s["reject_rate_pct"] == 33.33
-    assert s["partial_fill_pct"] == 33.33
+def test_sell_below_requested_is_positive_cost():
+    assert slippage_bps(_row(side="SELL", executed_price=99.95)) == 5.0
 
 
-def test_slippage_and_fees_per_strategy():
-    out = summarise(
-        [
-            _o(executed_price=D("100.10")),
-            _o(strategy="SWING", executed_price=D("99.95"), side="SELL", fees=D("20")),
-        ]
-    )
-    assert out["INTRADAY"]["mean_slippage_bps"] == 10.0
-    assert out["SWING"]["mean_slippage_bps"] == 5.0
-    assert out["INTRADAY"]["fees_pct_of_gross"] == round(5 / (10 * 100.10) * 100, 3)
+def test_buy_below_requested_is_negative():
+    assert slippage_bps(_row(executed_price=99.95)) == -5.0
 
 
-def test_no_fills_gives_no_slippage_figure():
-    out = summarise([_o(status="REJECTED", filled_qty=0, executed_price=None)])
-    assert out["INTRADAY"]["mean_slippage_bps"] is None
-    assert out["INTRADAY"]["fees_pct_of_gross"] is None
+def test_missing_prices_have_no_slippage():
+    assert slippage_bps(_row(requested_price=None)) is None
+
+
+def test_fill_rate_and_rejects_are_counted():
+    rows = [_row(), _row(status="REJECTED", filled_quantity=0, executed_price=None, reason="cap")]
+    o = summarise(rows)["overall"]
+    assert (o["orders"], o["filled"], o["rejected"], o["fill_rate_pct"]) == (2, 1, 1, 50.0)
+
+
+def test_fees_relative_to_notional():
+    o = summarise([_row(fees=10.0, executed_price=100.0, filled_quantity=100)])["overall"]
+    assert o["fees_bps_of_notional"] == 10.0
+
+
+def test_reject_reasons_are_ranked():
+    rows = [_row(status="REJECTED", reason="cap", filled_quantity=0)] * 2 + [
+        _row(status="REJECTED", reason="loss", filled_quantity=0)
+    ]
+    out = summarise(rows)["reject_reasons"]
+    assert out[0] == {"reason": "cap", "count": 2}
+
+
+def test_empty_is_safe():
+    o = summarise([])["overall"]
+    assert o["orders"] == 0 and o["fill_rate_pct"] is None and o["avg_slippage_bps"] is None

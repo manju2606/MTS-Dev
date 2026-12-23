@@ -14,6 +14,7 @@ import { BreadthPanel } from '@/components/breadth-panel'
 import { GlobalMarketsPanel } from '@/components/global-markets-panel'
 import { CandidatesPanel } from '@/app/agentic-candidates/agentic-candidates-view'
 import { CallTrackerPanel } from '@/components/call-tracker-panel'
+import { ExecutionQualityPanel } from '@/components/execution-quality-panel'
 import { RealizedPnlChart } from '@/components/realized-pnl-chart'
 import {
   AGENTIC_BANNER,
@@ -63,7 +64,7 @@ type Tab =
   | 'overview' | 'positions' | 'orders' | 'trades' | 'ledger'
   | 'market' | 'mtf' | 'early' | 'btst' | 'swing' | 'intraday'
   | 'scanner' | 'predictions' | 'candidates'
-  | 'tracker' | 'winrate' | 'missed' | 'quality' | 'allocation'
+  | 'execution' | 'tracker' | 'winrate' | 'missed' | 'quality' | 'allocation'
   | 'models' | 'optimizer'
   | 'activity' | 'risk' | 'emails' | 'history'
 
@@ -72,6 +73,7 @@ const GROUPS: { key: string; label: string; tabs: { key: Tab; label: string }[] 
   { key: 'overview', label: 'Overview', tabs: [{ key: 'overview', label: 'Overview' }] },
   { key: 'trading', label: 'Trading', tabs: [
     { key: 'positions', label: 'Open positions' }, { key: 'orders', label: 'Orders' },
+    { key: 'execution', label: 'Execution quality' },
     { key: 'trades', label: 'Completed trades' }, { key: 'ledger', label: 'Portfolio ledger' },
   ] },
   { key: 'intel', label: 'Intelligence', tabs: [
@@ -550,6 +552,7 @@ export default function AgenticPaperView() {
             {tab === 'swing' && <SwingIntelPanel token={token} />}
             {tab === 'intraday' && <IntradayIntelPanel token={token} />}
             {tab === 'tracker' && <CallTrackerPanel token={token} />}
+            {tab === 'execution' && <ExecutionQualityPanel token={token} />}
             {tab === 'winrate' && <WinRateTab token={token} />}
             {tab === 'missed' && <MissedTab token={token} />}
             {tab === 'quality' && <QualityTab token={token} />}

@@ -7145,3 +7145,16 @@ export type WinRateReport = {
   note: string
 }
 export const getWinRate = (t: string) => agenticFetch<WinRateReport>(t, '/winrate')
+
+// Real-time market intelligence snapshot (observed NSE data; sources may be unavailable).
+export type MarketIntel = {
+  as_of: string
+  breadth: { date: string; advances: number; declines: number; unchanged: number; total_stocks: number; ad_ratio: number | null } | null
+  indices: { name: string; close: number | null; pct_change: number; points_change: number | null }[]
+  top_indices: MarketIntel['indices']
+  bottom_indices: MarketIntel['indices']
+  movers: { symbol: string; move_pct: number; ltp: number | null }[]
+  sources: { breadth: boolean; indices: boolean; movers: boolean }
+  note: string
+}
+export const getMarketIntel = (t: string) => agenticFetch<MarketIntel>(t, '/market-intel')

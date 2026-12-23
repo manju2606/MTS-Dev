@@ -728,3 +728,11 @@ async def winrate(db: DBSession) -> dict:
 
     trades = await svc.closed_trades_for_report(db)
     return win_rate_report(trades)
+
+
+@router.get("/market-intel", dependencies=[Depends(_enabled)])
+async def market_intel() -> dict:
+    """Breadth, index and sector moves, live movers, and the regime. Observed NSE data only."""
+    from app.services import agentic_market_intel_service as mi
+
+    return await mi.snapshot()

@@ -164,6 +164,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: '/agentic-paper',      label: 'Agentic Paper Trading', icon: 'sparkles',  desc: 'Autonomous AI paper trading · scanner, predictions, risk agent, ledger (simulated only)' },
       { href: '/agentic-candidates', label: 'Candidates & Research', icon: 'activity', desc: 'Scores, levels, price forecasts (next session, week, month) and paper target tracker' },
+      { href: '/market-intel', label: 'Market Intelligence', icon: 'activity', desc: 'Live breadth, index and sector moves, NIFTY 50 movers and regime (observed NSE data)' },
       { href: '/agentic-insights', label: 'Insights', icon: 'activity', desc: 'Missed opportunities, decision quality, capital allocation and the optimizer (switch suggestions on or off)' },
       { href: '/portfolio',           label: 'Paper Trading',        icon: 'clipboard',  desc: 'P&L and analysis of paper trades' },
       { href: '/portfolio/assistant', label: 'Portfolio Assistant',  icon: 'sparkles',   desc: 'Track real holdings · AI analysis · chat' },

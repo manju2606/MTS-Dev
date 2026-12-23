@@ -7393,3 +7393,15 @@ export type SessionIntel = {
   note: string
 }
 export const getSessionIntel = (t: string) => agenticFetch<SessionIntel>(t, '/session-intel')
+
+// Corporate events (scheduled corporate actions) and catalysts. News has no connected feed.
+export type Catalysts = {
+  as_of: string
+  scheduled: { symbol: string; ex_date: string; kind: string; purpose: string | null; timing: 'UPCOMING' | 'RECENT' }[]
+  scheduled_counts: { upcoming: number; recent: number }
+  stocks_checked: number
+  stocks_unavailable: string[]
+  news: { status: string; note: string }
+  note: string
+}
+export const getCatalysts = (t: string) => agenticFetch<Catalysts>(t, '/catalysts')

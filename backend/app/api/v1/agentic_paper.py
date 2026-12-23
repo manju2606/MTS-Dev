@@ -818,3 +818,11 @@ async def session_intel() -> dict:
     from app.services import agentic_session_service as ss
 
     return await ss.snapshot()
+
+
+@router.get("/catalysts", dependencies=[Depends(_enabled)])
+async def catalysts(db: DBSession) -> dict:
+    """Scheduled corporate actions for the stored stocks. News is reported as unavailable."""
+    from app.services import agentic_catalyst_service as cs
+
+    return await cs.snapshot(db)

@@ -13,6 +13,7 @@ import { IntradayIntelPanel } from '@/components/intraday-intel-panel'
 import { BreadthPanel } from '@/components/breadth-panel'
 import { GlobalMarketsPanel } from '@/components/global-markets-panel'
 import { SessionIntelPanel } from '@/components/session-intel-panel'
+import { CatalystsPanel } from '@/components/catalysts-panel'
 import { CandidatesPanel } from '@/app/agentic-candidates/agentic-candidates-view'
 import { CallTrackerPanel } from '@/components/call-tracker-panel'
 import { ExecutionQualityPanel } from '@/components/execution-quality-panel'
@@ -546,6 +547,7 @@ export default function AgenticPaperView() {
                 <BreadthPanel token={token} />
                 <GlobalMarketsPanel token={token} />
                 <SessionIntelPanel token={token} />
+                <CatalystsPanel token={token} />
               </section>
             )}
             {tab === 'mtf' && <MtfTab token={token} />}

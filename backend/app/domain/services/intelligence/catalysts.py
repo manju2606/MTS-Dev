@@ -8,7 +8,7 @@ an authorization: the output always carries authorizes_trade=False.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 KIND_WEIGHT = {
     "RESULTS": 0.8,
@@ -67,3 +67,50 @@ def catalyst_view(events: list[CorporateEvent] | None, symbol: str, now: datetim
         "authorizes_trade": False,
         "note": "Context only. A catalyst does not place or approve a trade.",
     }
+
+
+SCHEDULED_BACK_DAYS = 7
+SCHEDULED_AHEAD_DAYS = 30
+
+
+def classify_action(action_type: str, purpose: str) -> str:
+    """Map an NSE corporate action to a catalyst kind. Demergers are reported as their own kind."""
+    t = (action_type or "").upper()
+    if t in ("DIVIDEND", "BONUS", "SPLIT", "RIGHTS"):
+        return t
+    if "demerger" in (purpose or "").lower():
+        return "DEMERGER"
+    return "OTHER"
+
+
+def scheduled_events(
+    actions: dict[str, list[dict]],
+    today: date,
+    back: int = SCHEDULED_BACK_DAYS,
+    ahead: int = SCHEDULED_AHEAD_DAYS,
+) -> list[dict]:
+    """Corporate actions whose ex-date falls in the window, sorted by date. Each is labelled
+    UPCOMING or RECENT. The ex-date is when the action takes effect, not a trade signal."""
+    lo, hi = today - timedelta(days=back), today + timedelta(days=ahead)
+    out: list[dict] = []
+    for symbol, rows in actions.items():
+        for r in rows:
+            try:
+                d = date.fromisoformat(str(r.get("exDate")))
+            except ValueError:
+                continue
+            if not lo <= d <= hi:
+                continue
+            out.append(
+                {
+                    "symbol": symbol,
+                    "ex_date": d.isoformat(),
+                    "kind": classify_action(
+                        str(r.get("actionType", "")), str(r.get("purpose", ""))
+                    ),
+                    "purpose": r.get("purpose"),
+                    "timing": "UPCOMING" if d >= today else "RECENT",
+                    "authorizes_trade": False,
+                }
+            )
+    return sorted(out, key=lambda e: (e["ex_date"], e["symbol"]))

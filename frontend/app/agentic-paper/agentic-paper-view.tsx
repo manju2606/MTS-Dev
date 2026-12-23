@@ -11,6 +11,7 @@ import { BtstIntelPanel } from '@/app/btst-intel/btst-intel-view'
 import { SwingIntelPanel } from '@/components/swing-intel-panel'
 import { IntradayIntelPanel } from '@/components/intraday-intel-panel'
 import { BreadthPanel } from '@/components/breadth-panel'
+import { CandidatesPanel } from '@/app/agentic-candidates/agentic-candidates-view'
 import { RealizedPnlChart } from '@/components/realized-pnl-chart'
 import {
   AGENTIC_BANNER,
@@ -59,7 +60,7 @@ type CachedAgentic = {
 type Tab =
   | 'overview' | 'positions' | 'orders' | 'trades' | 'ledger'
   | 'market' | 'mtf' | 'early' | 'btst' | 'swing' | 'intraday'
-  | 'scanner' | 'predictions'
+  | 'scanner' | 'predictions' | 'candidates'
   | 'winrate' | 'missed' | 'quality' | 'allocation'
   | 'models' | 'optimizer'
   | 'activity' | 'risk' | 'emails' | 'history'
@@ -77,7 +78,8 @@ const GROUPS: { key: string; label: string; tabs: { key: Tab; label: string }[] 
     { key: 'swing', label: 'Swing' }, { key: 'intraday', label: 'Intraday' },
   ] },
   { key: 'scanner', label: 'Scanner', tabs: [
-    { key: 'scanner', label: 'AI scanner' }, { key: 'predictions', label: 'Predictions' },
+    { key: 'scanner', label: 'AI scanner' }, { key: 'candidates', label: 'Candidates & research' },
+    { key: 'predictions', label: 'Predictions' },
   ] },
   { key: 'performance', label: 'Performance', tabs: [
     { key: 'winrate', label: 'Win rate' }, { key: 'missed', label: 'Missed opportunities' },
@@ -550,6 +552,7 @@ export default function AgenticPaperView() {
             {tab === 'allocation' && <AllocationTab token={token} />}
             {tab === 'models' && <ModelsTab token={token} isAdmin={isAdmin} />}
             {tab === 'optimizer' && <OptimizerTab token={token} isAdmin={isAdmin} />}
+            {tab === 'candidates' && <CandidatesPanel />}
             {tab === 'history' && <HistoryPanel token={token} />}
 
             {tab === 'emails' && (

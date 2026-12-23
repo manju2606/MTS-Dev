@@ -33,3 +33,13 @@ async def test_shortlist_respects_the_limit(monkeypatch):
         nse_client, "cmmkt_client", _FakeNse(_payload(rows), _payload([])), raising=False
     )
     assert len(await intraday.live_shortlist(limit=5)) == 5
+
+
+async def test_shortlist_prices_carry_nse_last_price(monkeypatch):
+    from decimal import Decimal
+
+    gainers = _payload([{"symbol": "AAA", "net_price": 2.0, "ltp": 101.5}])
+    losers = _payload([{"symbol": "BBB", "net_price": -3.0, "ltp": 50.25}])
+    monkeypatch.setattr(nse_client, "cmmkt_client", _FakeNse(gainers, losers), raising=False)
+    prices = await intraday.live_shortlist_prices(limit=5)
+    assert prices == {"BBB": Decimal("50.25"), "AAA": Decimal("101.5")}

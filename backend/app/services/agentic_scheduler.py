@@ -156,25 +156,50 @@ async def job_intraday_scan() -> None:
     now = datetime.now(IST)
     if not is_market_hours(now) or not _before_entry_cutoff(now):
         return
+    timings: dict[str, float] = {}
+    t0 = time.monotonic()
+    try:
+        await _intraday_cycle(timings)
+    finally:
+        # Stored even when the job is cancelled at its time limit, so a slow stage stays visible.
+        timings["total"] = round(time.monotonic() - t0, 2)
+        log.info("agentic_intraday_timing", **timings)
+        await _store_timing("INTRADAY_TIMING", timings)
+
+
+async def _intraday_cycle(timings: dict[str, float]) -> None:
     async with AsyncSessionLocal() as db:
         if not await _engine_active(db):
             return
         p = await svc.get_or_create_portfolio(db)
-        # Shortlist of today's movers first; the wider universe only when NSE gives no movers.
-        symbols = await intraday_svc.live_shortlist()
+        # Shortlist of today's movers, with NSE's last prices; the wider universe only as fallback.
+        t = time.monotonic()
+        prices = await intraday_svc.live_shortlist_prices()
+        symbols = list(prices)
         if not symbols:
             try:
                 symbols = await scanner.default_universe(INTRADAY_UNIVERSE_LIMIT)
             except Exception:
                 symbols = await scanner.last_good_universe(db) or []
+            prices = {}
+        timings["shortlist"] = round(time.monotonic() - t, 2)
         if not symbols:
             return
-        timings: dict[str, float] = {}
         results = await intraday_svc.intraday_entries(
-            db, p, symbols[:INTRADAY_UNIVERSE_LIMIT], timings=timings
+            db, p, symbols[:INTRADAY_UNIVERSE_LIMIT], timings=timings, prices=prices
         )
         await db.commit()
-        log.info("agentic_intraday_scan", symbols=len(symbols), evaluated=len(results), **timings)
+        log.info("agentic_intraday_scan", symbols=len(symbols), evaluated=len(results))
+
+
+async def _store_timing(action: str, timings: dict[str, float]) -> None:
+    """Write stage timings to the activity log, in a session of their own."""
+    try:
+        async with AsyncSessionLocal() as db:
+            await svc.log_activity(db, "scanner", action, None, dict(timings))
+            await db.commit()
+    except Exception as exc:  # the timing record must never break the job
+        log.warning("agentic_timing_not_stored", action=action, error=str(exc)[:160])
 
 
 async def job_scan_cycle() -> None:

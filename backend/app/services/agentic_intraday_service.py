@@ -21,6 +21,8 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domain.services.agentic_paper.config import AgentConfig
+from app.domain.services.agentic_paper.execution import simulated_quote
 from app.domain.services.intraday import signals as S
 from app.services import agentic_paper_scanner as scanner
 from app.services import agentic_paper_service as svc
@@ -126,6 +128,7 @@ async def intraday_entries(
     *,
     cfg=None,
     timings: dict[str, float] | None = None,
+    prices: dict[str, Decimal] | None = None,
 ) -> list[dict]:
     """Evaluate intraday signals on each symbol and place the valid ones as paper entries.
 
@@ -185,7 +188,10 @@ async def intraday_entries(
         signals = S.evaluate_all(bars)
         if not signals:
             continue
-        quote = await _quote_bounded(sym)
+        if prices and sym in prices:
+            quote = _quote_from_price(prices[sym])
+        else:
+            quote = await _quote_bounded(sym)
         for sig in signals:
             if sym in entered_today:
                 break  # one intraday entry per symbol per day
@@ -239,17 +245,14 @@ async def intraday_entries(
 
 
 SHORTLIST_SIZE = 12
+_HALF_SPREAD = AgentConfig().execution.simulated_half_spread_pct
 
 
-async def live_shortlist(limit: int = SHORTLIST_SIZE) -> list[str]:
-    """Stocks moving most today: NSE's live gainers and losers (NIFTY 50 names), largest move first.
-
-    Fewer symbols means fewer Yahoo bar requests per run. Returns [] when NSE gives no lists, so
-    the caller can fall back to the default universe.
-    """
+async def _live_movers() -> dict[str, tuple[float, Decimal | None]]:
+    """NIFTY 50 gainers and losers from NSE: symbol -> (size of move in %, last price)."""
     from app.infra.nse_mcp.client import cmmkt_client
 
-    moves: dict[str, float] = {}
+    movers: dict[str, tuple[float, Decimal | None]] = {}
     for tool in ("cm_get_live_gainers", "cm_get_live_losers"):
         try:
             payload = await asyncio.wait_for(cmmkt_client.call_tool(tool, {}), timeout=30)
@@ -259,9 +262,42 @@ async def live_shortlist(limit: int = SHORTLIST_SIZE) -> list[str]:
         for row in rows:
             sym = str(row.get("symbol") or "").upper()
             pct = row.get("net_price")
-            if sym and pct is not None:
-                moves[sym] = max(moves.get(sym, 0.0), abs(float(pct)))
-    return sorted(moves, key=lambda sym: moves[sym], reverse=True)[:limit]
+            if not sym or pct is None:
+                continue
+            ltp = row.get("ltp")
+            size = abs(float(pct))
+            known = movers.get(sym)
+            if known is None or size > known[0]:
+                movers[sym] = (size, Decimal(str(ltp)) if ltp is not None else None)
+    return movers
+
+
+async def live_shortlist(limit: int = SHORTLIST_SIZE) -> list[str]:
+    """Stocks moving most today, largest move first. Empty when NSE gives no movers."""
+    movers = await _live_movers()
+    return sorted(movers, key=lambda sym: movers[sym][0], reverse=True)[:limit]
+
+
+async def live_shortlist_prices(limit: int = SHORTLIST_SIZE) -> dict[str, Decimal]:
+    """The same shortlist with NSE's last price for each stock, so entries need no extra quote."""
+    movers = await _live_movers()
+    ranked = sorted(movers, key=lambda sym: movers[sym][0], reverse=True)[:limit]
+    priced: dict[str, Decimal] = {}
+    for sym in ranked:
+        ltp = movers[sym][1]
+        if ltp is not None:
+            priced[sym] = ltp
+    return priced
+
+
+def _quote_from_price(ltp: Decimal):
+    """A simulated quote from NSE's last traded price (no bid or ask is given by NSE)."""
+    return simulated_quote(
+        ltp=ltp,
+        volume=None,
+        age_seconds=0.0,
+        half_spread_pct=_HALF_SPREAD,
+    )
 
 
 async def _filled_intraday_symbols(db: AsyncSession, day: str) -> set[str]:

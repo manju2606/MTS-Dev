@@ -6,7 +6,6 @@ import { getExecutionQuality, type ExecutionQuality } from '@/lib/api'
 const PERIODS = [{ key: 'day', label: 'Day' }, { key: 'week', label: 'Week' }, { key: 'month', label: 'Month' }, { key: 'year', label: 'Year' }] as const
 const bps = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(2)} bps`)
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${v.toFixed(1)}%`)
-const money = (v: number) => `₹${v.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`
 
 export function ExecutionQualityPanel({ token }: { token: string }) {
   const [period, setPeriod] = useState<(typeof PERIODS)[number]['key']>('week')
@@ -38,23 +37,24 @@ export function ExecutionQualityPanel({ token }: { token: string }) {
           <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
             <div className="rounded-lg border border-zinc-200 p-3 text-xs dark:border-zinc-800">Orders <b className="block text-base">{data.overall.orders}</b></div>
             <div className="rounded-lg border border-zinc-200 p-3 text-xs dark:border-zinc-800">Fill rate <b className="block text-base">{pct(data.overall.fill_rate_pct)}</b></div>
-            <div className="rounded-lg border border-zinc-200 p-3 text-xs dark:border-zinc-800">Avg slippage <b className="block text-base">{bps(data.overall.avg_slippage_bps)}</b></div>
-            <div className="rounded-lg border border-zinc-200 p-3 text-xs dark:border-zinc-800">Fees <b className="block text-base">{money(data.overall.fees_total)}</b>{data.overall.fees_bps_of_notional !== null && <span className="text-zinc-500"> · {data.overall.fees_bps_of_notional.toFixed(1)} bps</span>}</div>
+            <div className="rounded-lg border border-zinc-200 p-3 text-xs dark:border-zinc-800">Mean slippage <b className="block text-base">{bps(data.overall.mean_slippage_bps)}</b></div>
+            <div className="rounded-lg border border-zinc-200 p-3 text-xs dark:border-zinc-800">Fees, % of gross <b className="block text-base">{data.overall.fees_pct_of_gross === null ? '—' : `${data.overall.fees_pct_of_gross.toFixed(3)}%`}</b></div>
           </div>
-          <p className="text-xs text-zinc-500">Filled {data.overall.filled} · partial {data.overall.partial} · rejected {data.overall.rejected} · worst slippage {bps(data.overall.worst_slippage_bps)}</p>
+          <p className="text-xs text-zinc-500">Reject rate {pct(data.overall.reject_rate_pct)} · partial fills {pct(data.overall.partial_fill_pct)} · p90 slippage {bps(data.overall.p90_abs_slippage_bps)} · worst {bps(data.overall.worst_slippage_bps)}</p>
 
           {Object.keys(data.by_strategy).length > 0 && (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="text-zinc-500">
-                  <tr><th className="p-1">Strategy</th><th className="p-1">Orders</th><th className="p-1">Fill rate</th><th className="p-1">Avg slippage</th><th className="p-1">Worst</th><th className="p-1">Fees</th><th className="p-1">Rejected</th></tr>
+                  <tr><th className="p-1">Strategy</th><th className="p-1">Orders</th><th className="p-1">Fill rate</th><th className="p-1">Reject rate</th><th className="p-1">Partial fills</th><th className="p-1">Mean slippage</th><th className="p-1">p90 slippage</th><th className="p-1">Fees, % gross</th></tr>
                 </thead>
                 <tbody>
                   {Object.entries(data.by_strategy).map(([s, b]) => (
                     <tr key={s} className="border-t border-zinc-100 dark:border-zinc-800">
                       <td className="p-1 font-medium">{s}</td><td className="p-1">{b.orders}</td><td className="p-1">{pct(b.fill_rate_pct)}</td>
-                      <td className="p-1">{bps(b.avg_slippage_bps)}</td><td className="p-1">{bps(b.worst_slippage_bps)}</td>
-                      <td className="p-1">{money(b.fees_total)}</td><td className="p-1">{b.rejected}</td>
+                      <td className="p-1">{pct(b.reject_rate_pct)}</td><td className="p-1">{pct(b.partial_fill_pct)}</td>
+                      <td className="p-1">{bps(b.mean_slippage_bps)}</td><td className="p-1">{bps(b.p90_abs_slippage_bps)}</td>
+                      <td className="p-1">{b.fees_pct_of_gross === null ? '—' : `${b.fees_pct_of_gross.toFixed(3)}%`}</td>
                     </tr>
                   ))}
                 </tbody>

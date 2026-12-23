@@ -7355,9 +7355,9 @@ export const getGlobalMarkets = (t: string) => agenticFetch<GlobalMarkets>(t, '/
 
 // Execution quality of paper orders: fill rate, simulated slippage, fees, rejects and reasons.
 export type ExecBlock = {
-  orders: number; filled: number; partial: number; rejected: number; fill_rate_pct: number | null
-  avg_slippage_bps: number | null; worst_slippage_bps: number | null
-  fees_total: number; fees_bps_of_notional: number | null
+  orders: number; fill_rate_pct: number | null; reject_rate_pct: number | null; partial_fill_pct: number | null
+  mean_slippage_bps: number | null; p90_abs_slippage_bps: number | null; worst_slippage_bps: number | null
+  fees_pct_of_gross: number | null
 }
 export type ExecutionQuality = {
   period: string; from: string; to: string

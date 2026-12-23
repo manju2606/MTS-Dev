@@ -198,7 +198,7 @@ async def intraday_entries(
                 {"reason": why, "signals": [sig.strategy for sig in signals]},
             )
             continue
-        side = signals[0].side
+        side = _dominant_side(signals)
         signals = [sig for sig in signals if sig.side == side]
         if len(filled_today) + len(entered_today) >= MAX_ENTRIES_PER_DAY:
             await svc.log_activity(
@@ -282,6 +282,15 @@ def _rsi14(closes: list[float]) -> float | None:
     losses = [max(seg[i - 1] - seg[i], 0.0) for i in range(1, 15)]
     ag, al = sum(gains) / 14, sum(losses) / 14
     return 100.0 if al == 0 else 100 - 100 / (1 + ag / al)
+
+
+def _dominant_side(signals: list[S.Signal]) -> str:
+    """The side with more signals; a tie goes to the side of the strongest (first) signal."""
+    buys = sum(1 for sig in signals if sig.side == "BUY")
+    sells = len(signals) - buys
+    if buys == sells:
+        return signals[0].side
+    return "BUY" if buys > sells else "SELL"
 
 
 def confirm_setup(bars: list[S.Bar], signals: list[S.Signal]) -> tuple[bool, str]:

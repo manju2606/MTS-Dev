@@ -88,3 +88,44 @@ def test_every_signal_has_consistent_levels():
 @pytest.mark.parametrize("name", list(S.STRATEGIES))
 def test_each_strategy_handles_short_input(name):
     assert S.STRATEGIES[name](_flat(3)) is None
+
+
+def _down(n, drift=-0.0005, vol=1000.0):
+    bars, p = [], 100.0
+    for i in range(n):
+        p *= (1 + drift) * (1 + 0.001 * (-1) ** i)
+        bars.append(S.Bar(p * 1.001, p * 1.002, p * 0.999, p, vol))
+    return bars
+
+
+def test_opening_range_breakdown_fires_below_the_opening_range():
+    bars = _flat(20)
+    bars.append(S.Bar(100, 100.1, 94, 95, 1000))
+    sig = S.opening_range_breakdown(bars)
+    assert sig is not None and sig.side == "SELL"
+    assert sig.stop > sig.entry > sig.target
+
+
+def test_vwap_rejection_fires_on_a_cross_below_vwap_with_volume():
+    bars = _flat(25)
+    bars[-2] = S.Bar(100.2, 100.5, 100.0, 100.4, 1000)
+    bars[-1] = S.Bar(100.0, 100.1, 98.0, 98.2, 3000)
+    sig = S.vwap_rejection(bars)
+    assert sig is not None and sig.side == "SELL"
+
+
+def test_breakdown_strategies_stay_quiet_in_a_flat_market():
+    for name in (
+        "opening_range_breakdown",
+        "vwap_rejection",
+        "ema_crossover_down",
+        "momentum_breakdown",
+        "volume_breakdown",
+        "support_breakdown",
+    ):
+        assert S.STRATEGIES[name](_flat(60)) is None
+
+
+def test_downtrend_produces_sell_signals():
+    sigs = S.evaluate_all(_down(80))
+    assert any(sig.side == "SELL" for sig in sigs)

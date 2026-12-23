@@ -214,6 +214,82 @@ def failed_breakout_reversal(bars: list[Bar], lookback: int = 20) -> Signal | No
     return None
 
 
+def opening_range_breakdown(bars: list[Bar], range_bars: int = 3) -> Signal | None:
+    """Mirror of the opening range breakout: close below the low of the first candles."""
+    if len(bars) <= range_bars:
+        return None
+    lo = min(b.low for b in bars[:range_bars])
+    if bars[-1].close < lo:
+        return _signal("opening_range_breakdown", "SELL", bars, {"range_low": lo})
+    return None
+
+
+def vwap_rejection(bars: list[Bar]) -> Signal | None:
+    """Close crosses below session VWAP on above-average volume (a rejected rally)."""
+    if len(bars) < 22:
+        return None
+    v = vwap_series(bars)
+    avg = _avg_volume(bars, 20)
+    if avg is None:
+        return None
+    crossed = bars[-2].close >= v[-2] and bars[-1].close < v[-1]
+    if crossed and bars[-1].volume >= avg:
+        return _signal("vwap_rejection", "SELL", bars, {"vwap": round(v[-1], 4)})
+    return None
+
+
+def ema_crossover_down(bars: list[Bar], fast: int = 9, slow: int = 21) -> Signal | None:
+    if len(bars) < slow + 2:
+        return None
+    closes = [b.close for b in bars]
+    f, s = ema(closes, fast), ema(closes, slow)
+    if f[-2] >= s[-2] and f[-1] < s[-1]:
+        return _signal(
+            "ema_crossover_down", "SELL", bars, {"fast": round(f[-1], 4), "slow": round(s[-1], 4)}
+        )
+    return None
+
+
+def momentum_breakdown(
+    bars: list[Bar], lookback: int = 10, min_roc_pct: float = 0.5
+) -> Signal | None:
+    """Close below the lowest low of the previous `lookback` candles, with downside momentum."""
+    if len(bars) < lookback + 2:
+        return None
+    prior_low = min(b.low for b in bars[-lookback - 1 : -1])
+    roc = (bars[-1].close - bars[-lookback - 1].close) / bars[-lookback - 1].close * 100
+    if bars[-1].close < prior_low and roc <= -min_roc_pct:
+        return _signal(
+            "momentum_breakdown", "SELL", bars, {"prior_low": prior_low, "roc_pct": round(roc, 3)}
+        )
+    return None
+
+
+def volume_breakdown(
+    bars: list[Bar], lookback: int = 20, volume_mult: float = 2.0
+) -> Signal | None:
+    """Close below the prior low on at least `volume_mult` times average volume."""
+    if len(bars) < lookback + 1:
+        return None
+    avg = _avg_volume(bars, lookback)
+    prior_low = min(b.low for b in bars[-lookback - 1 : -1])
+    if avg and bars[-1].close < prior_low and bars[-1].volume >= volume_mult * avg:
+        return _signal(
+            "volume_breakdown", "SELL", bars, {"volume_ratio": round(bars[-1].volume / avg, 2)}
+        )
+    return None
+
+
+def support_breakdown(bars: list[Bar], lookback: int = 20) -> Signal | None:
+    """Two consecutive closes below the lowest close of the prior `lookback` candles."""
+    if len(bars) < lookback + 2:
+        return None
+    support = min(b.close for b in bars[-lookback - 2 : -2])
+    if bars[-2].close < support and bars[-1].close < support:
+        return _signal("support_breakdown", "SELL", bars, {"support": round(support, 4)})
+    return None
+
+
 STRATEGIES = {
     "opening_range_breakout": opening_range_breakout,
     "vwap_breakout": vwap_breakout,
@@ -225,6 +301,12 @@ STRATEGIES = {
     "support_resistance_breakout": support_resistance_breakout,
     "pullback_continuation": pullback_continuation,
     "failed_breakout_reversal": failed_breakout_reversal,
+    "opening_range_breakdown": opening_range_breakdown,
+    "vwap_rejection": vwap_rejection,
+    "ema_crossover_down": ema_crossover_down,
+    "momentum_breakdown": momentum_breakdown,
+    "volume_breakdown": volume_breakdown,
+    "support_breakdown": support_breakdown,
 }
 
 

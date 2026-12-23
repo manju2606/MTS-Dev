@@ -160,10 +160,13 @@ async def job_intraday_scan() -> None:
         if not await _engine_active(db):
             return
         p = await svc.get_or_create_portfolio(db)
-        try:
-            symbols = await scanner.default_universe(INTRADAY_UNIVERSE_LIMIT)
-        except Exception:
-            symbols = await scanner.last_good_universe(db) or []
+        # Shortlist of today's movers first; the wider universe only when NSE gives no movers.
+        symbols = await intraday_svc.live_shortlist()
+        if not symbols:
+            try:
+                symbols = await scanner.default_universe(INTRADAY_UNIVERSE_LIMIT)
+            except Exception:
+                symbols = await scanner.last_good_universe(db) or []
         if not symbols:
             return
         timings: dict[str, float] = {}

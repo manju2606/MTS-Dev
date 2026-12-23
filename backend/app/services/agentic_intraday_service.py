@@ -238,6 +238,32 @@ async def intraday_entries(
     return results
 
 
+SHORTLIST_SIZE = 12
+
+
+async def live_shortlist(limit: int = SHORTLIST_SIZE) -> list[str]:
+    """Stocks moving most today: NSE's live gainers and losers (NIFTY 50 names), largest move first.
+
+    Fewer symbols means fewer Yahoo bar requests per run. Returns [] when NSE gives no lists, so
+    the caller can fall back to the default universe.
+    """
+    from app.infra.nse_mcp.client import cmmkt_client
+
+    moves: dict[str, float] = {}
+    for tool in ("cm_get_live_gainers", "cm_get_live_losers"):
+        try:
+            payload = await asyncio.wait_for(cmmkt_client.call_tool(tool, {}), timeout=30)
+        except Exception:
+            continue
+        rows = (((payload or {}).get("data") or {}).get("NIFTY") or {}).get("data") or []
+        for row in rows:
+            sym = str(row.get("symbol") or "").upper()
+            pct = row.get("net_price")
+            if sym and pct is not None:
+                moves[sym] = max(moves.get(sym, 0.0), abs(float(pct)))
+    return sorted(moves, key=lambda sym: moves[sym], reverse=True)[:limit]
+
+
 async def _filled_intraday_symbols(db: AsyncSession, day: str) -> set[str]:
     """Symbols that already have a filled intraday entry today."""
     from sqlalchemy import select

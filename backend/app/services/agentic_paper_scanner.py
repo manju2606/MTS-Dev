@@ -91,7 +91,11 @@ async def run_scan(
         snaps = (
             snapshots
             if snapshots is not None
-            else await snapshot_for_symbols(universe, concurrency=SCAN_CONCURRENCY)
+            else await snapshot_for_symbols(
+                universe,
+                concurrency=SCAN_CONCURRENCY,
+                budget_seconds=SNAPSHOT_BUDGET_SECONDS,
+            )
         )
         log.info(
             "agentic_scan_snapshot",
@@ -307,6 +311,8 @@ async def latest_predictions(
 _UNIVERSE_CACHE: dict[int, tuple[float, list[str]]] = {}
 UNIVERSE_TTL = 3600
 SCAN_CONCURRENCY = 4
+# Total time the NSE snapshot may take. Stocks not reached in time are left out of this scan.
+SNAPSHOT_BUDGET_SECONDS = 150.0
 QUOTE_TIMEOUT_SECONDS = 15.0
 
 

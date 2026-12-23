@@ -188,6 +188,17 @@ async def job_scan_cycle() -> None:
         # Logged even when the job is cancelled at its time limit, so a slow stage is visible.
         timings["total"] = round(time.monotonic() - t0, 2)
         log.info("agentic_scan_timing", **timings)
+        await _store_scan_timing(timings)
+
+
+async def _store_scan_timing(timings: dict[str, float]) -> None:
+    """Write the stage timings to the activity log, in a session of their own."""
+    try:
+        async with AsyncSessionLocal() as db:
+            await svc.log_activity(db, "scanner", "SCAN_TIMING", None, dict(timings))
+            await db.commit()
+    except Exception as exc:  # the timing record must never break the job
+        log.warning("agentic_scan_timing_not_stored", error=str(exc)[:160])
 
 
 async def _scan_cycle(timings: dict[str, float]) -> None:

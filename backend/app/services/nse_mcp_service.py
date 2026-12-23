@@ -307,11 +307,14 @@ SYMBOL_TIMEOUT_SECONDS = 25.0
 
 
 async def _enrich_bounded(
-    symbol: str, warnings: list[str], sem: asyncio.Semaphore
+    symbol: str, warnings: list[str], sem: asyncio.Semaphore, deadline: float | None = None
 ) -> StockSnapshot | None:
     # The slot is taken first. The time limit then covers only this stock's own fetch, not
     # the time it spends waiting in the queue for a slot.
     async with sem:
+        if deadline is not None and time.monotonic() >= deadline:
+            warnings.append(f"{symbol} not fetched: scan time budget used up")
+            return None
         try:
             return await asyncio.wait_for(
                 _enrich(symbol, warnings, None), timeout=SYMBOL_TIMEOUT_SECONDS
@@ -322,7 +325,9 @@ async def _enrich_bounded(
 
 
 async def snapshot_for_symbols(
-    symbols: list[str], concurrency: int = CONCURRENCY
+    symbols: list[str],
+    concurrency: int = CONCURRENCY,
+    budget_seconds: float | None = None,
 ) -> list[StockSnapshot]:
     """Public: enrich a list of symbols with NSE MCP data. Failed fields are left as None.
 
@@ -330,7 +335,10 @@ async def snapshot_for_symbols(
     """
     warnings: list[str] = []
     sem = asyncio.Semaphore(concurrency)
-    results = await asyncio.gather(*(_enrich_bounded(s.upper(), warnings, sem) for s in symbols))
+    deadline = None if budget_seconds is None else time.monotonic() + budget_seconds
+    results = await asyncio.gather(
+        *(_enrich_bounded(s.upper(), warnings, sem, deadline) for s in symbols)
+    )
     return [snap for snap in results if snap is not None]
 
 

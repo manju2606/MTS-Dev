@@ -363,8 +363,8 @@ ENGINE_STRATEGY = {"btst": "BTST", "swing": "SWING"}
 
 
 async def _mark_traded(db: AsyncSession, rows: list[dict[str, Any]]) -> None:
-    """Mark each BTST or swing call the paper engine entered: a position in the same symbol, opened
-    between the call date and the target date. Intraday rows are positions, so they count as traded."""
+    """Mark BTST and swing calls the paper engine entered: a position in the same symbol, opened
+    between the call date and the target date. Intraday rows are positions, so they are traded."""
     for r in rows:
         r["traded"] = r["horizon"] == "intraday"
         r["traded_date"] = r["call_date"] if r["traded"] else None

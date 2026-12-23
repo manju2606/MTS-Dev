@@ -128,7 +128,7 @@ async def intraday_entries(
     *,
     cfg=None,
     timings: dict[str, float] | None = None,
-    prices: dict[str, Decimal] | None = None,
+    prices: dict[str, tuple[Decimal, int | None]] | None = None,
 ) -> list[dict]:
     """Evaluate intraday signals on each symbol and place the valid ones as paper entries.
 
@@ -189,7 +189,8 @@ async def intraday_entries(
         if not signals:
             continue
         if prices and sym in prices:
-            quote = _quote_from_price(prices[sym])
+            ltp, volume = prices[sym]
+            quote = _quote_from_price(ltp, volume)
         else:
             quote = await _quote_bounded(sym)
         for sig in signals:
@@ -248,11 +249,27 @@ SHORTLIST_SIZE = 12
 _HALF_SPREAD = AgentConfig().execution.simulated_half_spread_pct
 
 
-async def _live_movers() -> dict[str, tuple[float, Decimal | None]]:
-    """NIFTY 50 gainers and losers from NSE: symbol -> (size of move in %, last price)."""
+def _traded_quantity(text: object) -> int | None:
+    """NSE shows traded quantity as text, e.g. '7.71 L' (lakh) or '1.2 Cr' (crore) or '350000'."""
+    if text is None:
+        return None
+    raw = str(text).replace(",", "").strip()
+    scale = 1
+    if raw.endswith(" L"):
+        scale, raw = 100_000, raw[:-2]
+    elif raw.endswith(" Cr"):
+        scale, raw = 10_000_000, raw[:-3]
+    try:
+        return int(float(raw) * scale)
+    except ValueError:
+        return None
+
+
+async def _live_movers() -> dict[str, tuple[float, Decimal | None, int | None]]:
+    """NIFTY 50 gainers and losers from NSE: symbol -> (size of move %, last price, volume)."""
     from app.infra.nse_mcp.client import cmmkt_client
 
-    movers: dict[str, tuple[float, Decimal | None]] = {}
+    movers: dict[str, tuple[float, Decimal | None, int | None]] = {}
     for tool in ("cm_get_live_gainers", "cm_get_live_losers"):
         try:
             payload = await asyncio.wait_for(cmmkt_client.call_tool(tool, {}), timeout=30)
@@ -268,7 +285,11 @@ async def _live_movers() -> dict[str, tuple[float, Decimal | None]]:
             size = abs(float(pct))
             known = movers.get(sym)
             if known is None or size > known[0]:
-                movers[sym] = (size, Decimal(str(ltp)) if ltp is not None else None)
+                movers[sym] = (
+                    size,
+                    Decimal(str(ltp)) if ltp is not None else None,
+                    _traded_quantity(row.get("trade_quantity")),
+                )
     return movers
 
 
@@ -278,23 +299,25 @@ async def live_shortlist(limit: int = SHORTLIST_SIZE) -> list[str]:
     return sorted(movers, key=lambda sym: movers[sym][0], reverse=True)[:limit]
 
 
-async def live_shortlist_prices(limit: int = SHORTLIST_SIZE) -> dict[str, Decimal]:
-    """The same shortlist with NSE's last price for each stock, so entries need no extra quote."""
+async def live_shortlist_prices(
+    limit: int = SHORTLIST_SIZE,
+) -> dict[str, tuple[Decimal, int | None]]:
+    """The same shortlist with NSE's last price and traded volume, so entries need no quote call."""
     movers = await _live_movers()
     ranked = sorted(movers, key=lambda sym: movers[sym][0], reverse=True)[:limit]
-    priced: dict[str, Decimal] = {}
+    priced: dict[str, tuple[Decimal, int | None]] = {}
     for sym in ranked:
-        ltp = movers[sym][1]
+        _, ltp, volume = movers[sym]
         if ltp is not None:
-            priced[sym] = ltp
+            priced[sym] = (ltp, volume)
     return priced
 
 
-def _quote_from_price(ltp: Decimal):
-    """A simulated quote from NSE's last traded price (no bid or ask is given by NSE)."""
+def _quote_from_price(ltp: Decimal, volume: int | None):
+    """A simulated quote from NSE's last traded price and volume (NSE gives no bid or ask)."""
     return simulated_quote(
         ltp=ltp,
-        volume=None,
+        volume=volume,
         age_seconds=0.0,
         half_spread_pct=_HALF_SPREAD,
     )

@@ -42,4 +42,13 @@ async def test_shortlist_prices_carry_nse_last_price(monkeypatch):
     losers = _payload([{"symbol": "BBB", "net_price": -3.0, "ltp": 50.25}])
     monkeypatch.setattr(nse_client, "cmmkt_client", _FakeNse(gainers, losers), raising=False)
     prices = await intraday.live_shortlist_prices(limit=5)
-    assert prices == {"BBB": Decimal("50.25"), "AAA": Decimal("101.5")}
+    assert prices == {"BBB": (Decimal("50.25"), None), "AAA": (Decimal("101.5"), None)}
+
+
+def test_traded_quantity_reads_nse_units():
+    from app.services.agentic_intraday_service import _traded_quantity
+
+    assert _traded_quantity("7.71 L") == 771000
+    assert _traded_quantity("1.2 Cr") == 12000000
+    assert _traded_quantity("350,000") == 350000
+    assert _traded_quantity(None) is None

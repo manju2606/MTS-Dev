@@ -791,3 +791,11 @@ async def call_tracker(
     from app.services import agentic_btst_calls_service as calls
 
     return await calls.tracker(db, period, calls.now_date(), horizon)
+
+
+@router.get("/global-markets", dependencies=[Depends(_enabled)])
+async def global_markets() -> dict:
+    """Global indices, USD/INR, crude, gold and silver. Lists data with no connected source."""
+    from app.services import agentic_global_service as gs
+
+    return await gs.snapshot()

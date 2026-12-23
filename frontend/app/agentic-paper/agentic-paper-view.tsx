@@ -11,6 +11,7 @@ import { BtstIntelPanel } from '@/app/btst-intel/btst-intel-view'
 import { SwingIntelPanel } from '@/components/swing-intel-panel'
 import { IntradayIntelPanel } from '@/components/intraday-intel-panel'
 import { BreadthPanel } from '@/components/breadth-panel'
+import { GlobalMarketsPanel } from '@/components/global-markets-panel'
 import { CandidatesPanel } from '@/app/agentic-candidates/agentic-candidates-view'
 import { CallTrackerPanel } from '@/components/call-tracker-panel'
 import { RealizedPnlChart } from '@/components/realized-pnl-chart'
@@ -540,6 +541,7 @@ export default function AgenticPaperView() {
                 <RegimeTab token={token} />
                 <MarketIntelPanel token={token} />
                 <BreadthPanel token={token} />
+                <GlobalMarketsPanel token={token} />
               </section>
             )}
             {tab === 'mtf' && <MtfTab token={token} />}

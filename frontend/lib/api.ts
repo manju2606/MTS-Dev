@@ -7341,3 +7341,14 @@ export type CallTracker = {
 }
 export const getCallTracker = (t: string, period: string, horizon: string) =>
   agenticFetch<CallTracker>(t, `/call-tracker?period=${period}&horizon=${horizon}`)
+
+// Global markets and commodities. Each source states what it has; items with no connected source are listed as unavailable.
+export type GlobalMarkets = {
+  as_of: string
+  index_groups: Record<string, { name: string | null; region: string | null; price: number | null; change_pct: number | null }[]>
+  commodities: { key: string; name: string; kind: string; price: number | null; change_pct: number | null }[]
+  not_available: { item: string; reason: string }[]
+  sources: { indices: boolean; commodities: boolean }
+  note: string
+}
+export const getGlobalMarkets = (t: string) => agenticFetch<GlobalMarkets>(t, '/global-markets')

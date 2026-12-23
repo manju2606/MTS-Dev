@@ -12,6 +12,7 @@ import { SwingIntelPanel } from '@/components/swing-intel-panel'
 import { IntradayIntelPanel } from '@/components/intraday-intel-panel'
 import { BreadthPanel } from '@/components/breadth-panel'
 import { CandidatesPanel } from '@/app/agentic-candidates/agentic-candidates-view'
+import { CallTrackerPanel } from '@/components/call-tracker-panel'
 import { RealizedPnlChart } from '@/components/realized-pnl-chart'
 import {
   AGENTIC_BANNER,
@@ -61,7 +62,7 @@ type Tab =
   | 'overview' | 'positions' | 'orders' | 'trades' | 'ledger'
   | 'market' | 'mtf' | 'early' | 'btst' | 'swing' | 'intraday'
   | 'scanner' | 'predictions' | 'candidates'
-  | 'winrate' | 'missed' | 'quality' | 'allocation'
+  | 'tracker' | 'winrate' | 'missed' | 'quality' | 'allocation'
   | 'models' | 'optimizer'
   | 'activity' | 'risk' | 'emails' | 'history'
 
@@ -82,7 +83,7 @@ const GROUPS: { key: string; label: string; tabs: { key: Tab; label: string }[] 
     { key: 'predictions', label: 'Predictions' },
   ] },
   { key: 'performance', label: 'Performance', tabs: [
-    { key: 'winrate', label: 'Win rate' }, { key: 'missed', label: 'Missed opportunities' },
+    { key: 'tracker', label: 'Call tracker' }, { key: 'winrate', label: 'Win rate' }, { key: 'missed', label: 'Missed opportunities' },
     { key: 'quality', label: 'Decision quality' }, { key: 'allocation', label: 'Allocation' },
   ] },
   { key: 'models', label: 'Models', tabs: [{ key: 'models', label: 'Leaderboard' }] },
@@ -546,6 +547,7 @@ export default function AgenticPaperView() {
             {tab === 'btst' && <BtstIntelPanel token={token} />}
             {tab === 'swing' && <SwingIntelPanel token={token} />}
             {tab === 'intraday' && <IntradayIntelPanel token={token} />}
+            {tab === 'tracker' && <CallTrackerPanel token={token} />}
             {tab === 'winrate' && <WinRateTab token={token} />}
             {tab === 'missed' && <MissedTab token={token} />}
             {tab === 'quality' && <QualityTab token={token} />}

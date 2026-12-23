@@ -424,13 +424,15 @@ class BtstCallORM(Base):
 
     __tablename__ = "btst_calls"
     __table_args__ = (
-        UniqueConstraint("symbol", "call_date", name="uq_btst_calls_symbol_day"),
+        UniqueConstraint("horizon", "symbol", "call_date", name="uq_call_horizon_symbol_day"),
         Index("ix_btst_calls_call_date", "call_date"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
+    horizon: Mapped[str] = mapped_column(String(10), nullable=False, default="btst")  # btst | swing
     symbol: Mapped[str] = mapped_column(String(50), nullable=False)
     call_date: Mapped[date] = mapped_column(Date, nullable=False)
+    target_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     call_price: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     stop: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     target: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)

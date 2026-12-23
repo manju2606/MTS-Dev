@@ -779,3 +779,15 @@ async def breadth(db: DBSession) -> dict:
     from app.services import agentic_breadth_service as bs
 
     return await bs.snapshot(db)
+
+
+@router.get("/call-tracker", dependencies=[Depends(_enabled)])
+async def call_tracker(
+    db: DBSession,
+    period: Literal["day", "week", "month", "year"] = "day",
+    horizon: Literal["all", "btst", "swing", "intraday"] = "all",
+) -> dict:
+    """Calls by horizon with target date, target price and %, and open or closed status."""
+    from app.services import agentic_btst_calls_service as calls
+
+    return await calls.tracker(db, period, calls.now_date(), horizon)

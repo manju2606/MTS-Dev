@@ -7310,3 +7310,32 @@ export type BreadthSnapshot = {
   sources: { market_wide: boolean; index_history: boolean; stock_history: boolean }
 }
 export const getBreadth = (t: string) => agenticFetch<BreadthSnapshot>(t, '/breadth')
+
+// Call tracker: BTST, swing and intraday calls with target date, target price, target % and open or closed status.
+export type TrackedCall = {
+  horizon: 'btst' | 'swing' | 'intraday'
+  symbol: string
+  call_date: string
+  target_date: string | null
+  call_price: number
+  stop: number
+  target: number
+  target_pct: number | null
+  score: number | null
+  state: 'OPEN' | 'CLOSED'
+  result: 'TARGET' | 'STOP' | 'TIME' | null
+  exit_date: string | null
+  exit_price: number | null
+  return_pct: number | null
+}
+export type CallSummary = {
+  calls: number; open: number; closed: number; target: number; stop: number; time: number
+  win_rate_pct: number | null; avg_return_pct: number | null
+}
+export type CallTracker = {
+  period: string; from: string; to: string
+  summary: Record<string, CallSummary>
+  calls: TrackedCall[]
+}
+export const getCallTracker = (t: string, period: string, horizon: string) =>
+  agenticFetch<CallTracker>(t, `/call-tracker?period=${period}&horizon=${horizon}`)

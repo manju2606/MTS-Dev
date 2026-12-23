@@ -350,9 +350,16 @@ async def _record_btst_calls() -> None:
         async with AsyncSessionLocal() as db:
             snap = await bi.snapshot(db, with_quotes=False)
             recorded = await calls.record_calls(db, snap["candidates"], today)
+            from app.services import agentic_swing_intel_service as swing_svc
+
+            swing_snap = await swing_svc.snapshot(db)
+            swing_recorded = await calls.record_swing_calls(db, swing_snap["candidates"], today)
             resolved = await calls.resolve_open(db, today)
             await svc.log_activity(
-                db, "scheduler", "BTST_CALLS_BOOK", detail={"recorded": recorded, **resolved}
+                db,
+                "scheduler",
+                "BTST_CALLS_BOOK",
+                detail={"recorded": recorded, "swing_recorded": swing_recorded, **resolved},
             )
             await db.commit()
     except Exception as exc:

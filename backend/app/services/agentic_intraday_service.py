@@ -131,7 +131,10 @@ def _target2(entry: Decimal, target: Decimal, side: str) -> Decimal:
 
 # Most symbols must fit in this budget; the job limit is 240 seconds and quotes need room after it.
 BULK_CHUNK_SIZE = 10
-FETCH_BUDGET_SECONDS = 120.0
+# Caps on outside calls: the job limit is 240 s, and NSE and Yahoo were taking most of it.
+FETCH_BUDGET_SECONDS = 60.0
+MOVERS_CALL_TIMEOUT_SECONDS = 12.0
+MOVERS_BUDGET_SECONDS = 20.0
 QUOTE_TIMEOUT_SECONDS = 15.0
 
 
@@ -381,14 +384,32 @@ def short_eligible(symbol: str) -> bool:
 
 
 async def _live_movers() -> dict[str, tuple[float, Decimal | None, int | None]]:
-    """NIFTY 50 gainers and losers from NSE: symbol -> (size of move %, last price, volume)."""
+    """NIFTY 50 gainers and losers from NSE: symbol -> (size of move %, last price, volume).
+
+    Both lists are requested together. Each call and the whole step have hard time limits; a slow
+    NSE answer gives an empty shortlist instead of holding up the run.
+    """
     from app.infra.nse_mcp.client import cmmkt_client
 
-    movers: dict[str, tuple[float, Decimal | None, int | None]] = {}
-    for tool in ("cm_get_live_gainers", "cm_get_live_losers"):
+    async def fetch(tool: str) -> dict | None:
         try:
-            payload = await asyncio.wait_for(cmmkt_client.call_tool(tool, {}), timeout=30)
+            return await asyncio.wait_for(
+                cmmkt_client.call_tool(tool, {}), timeout=MOVERS_CALL_TIMEOUT_SECONDS
+            )
         except Exception:
+            return None
+
+    try:
+        payloads = await asyncio.wait_for(
+            asyncio.gather(fetch("cm_get_live_gainers"), fetch("cm_get_live_losers")),
+            timeout=MOVERS_BUDGET_SECONDS,
+        )
+    except TimeoutError:
+        return {}
+
+    movers: dict[str, tuple[float, Decimal | None, int | None]] = {}
+    for payload in payloads:
+        if payload is None:
             continue
         data = (payload or {}).get("data") or {}
         for row in data.get("FOSec", {}).get("data") or []:

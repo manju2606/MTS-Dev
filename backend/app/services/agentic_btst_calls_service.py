@@ -359,6 +359,49 @@ async def intraday_calls(db: AsyncSession, start: date, end: date) -> list[dict[
     return out
 
 
+ENGINE_STRATEGY = {"btst": "BTST", "swing": "SWING"}
+
+
+async def _mark_traded(db: AsyncSession, rows: list[dict[str, Any]]) -> None:
+    """Mark each BTST or swing call the paper engine entered: a position in the same symbol, opened
+    between the call date and the target date. Intraday rows are positions, so they count as traded."""
+    for r in rows:
+        r["traded"] = r["horizon"] == "intraday"
+        r["traded_date"] = r["call_date"] if r["traded"] else None
+    engine = [r for r in rows if r["horizon"] in ENGINE_STRATEGY]
+    if not engine:
+        return
+    lo = min(date.fromisoformat(r["call_date"]) for r in engine)
+    hi = max(date.fromisoformat(r["target_date"] or r["call_date"]) for r in engine)
+    positions = (
+        (
+            await db.execute(
+                select(PaperPositionORM).where(
+                    PaperPositionORM.strategy.in_(list(ENGINE_STRATEGY.values())),
+                    PaperPositionORM.opened_at >= datetime.combine(lo, time.min),
+                    PaperPositionORM.opened_at < datetime.combine(hi + timedelta(days=1), time.min),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for r in engine:
+        want = ENGINE_STRATEGY[r["horizon"]]
+        end = date.fromisoformat(r["target_date"] or r["call_date"])
+        hits = [
+            p
+            for p in positions
+            if p.symbol == r["symbol"]
+            and p.strategy == want
+            and date.fromisoformat(r["call_date"]) <= p.opened_at.date() <= end
+        ]
+        if hits:
+            first = min(hits, key=lambda p: p.opened_at)
+            r["traded"] = True
+            r["traded_date"] = first.opened_at.date().isoformat()
+
+
 async def tracker(
     db: AsyncSession, period: str, today: date, horizon: str = "all"
 ) -> dict[str, Any]:
@@ -386,6 +429,7 @@ async def tracker(
     if horizon in ("all", "intraday"):
         rows += await intraday_calls(db, start, today)
     rows.sort(key=lambda r: (r["call_date"], r["symbol"]), reverse=True)
+    await _mark_traded(db, rows)
     horizons = sorted({r["horizon"] for r in rows})
     return {
         "period": period,

@@ -62,6 +62,7 @@ export function CallTrackerPanel({ token }: { token: string }) {
                     <th className="p-1">Call price</th><th className="p-1">Stop</th><th className="p-1">Target date</th>
                     <th className="p-1">Target price</th><th className="p-1">Target %</th><th className="p-1">Status</th>
                     <th className="p-1">Result</th><th className="p-1">Exit</th><th className="p-1">Return</th>
+                    <th className="p-1">Traded</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -83,6 +84,9 @@ export function CallTrackerPanel({ token }: { token: string }) {
                       <td className="p-1">{c.result ?? '—'}</td>
                       <td className="p-1">{c.exit_price !== null ? `${num(c.exit_price)}${c.exit_date ? ` (${c.exit_date})` : ''}` : '—'}</td>
                       <td className={`p-1 ${c.return_pct !== null && c.return_pct < 0 ? 'text-red-600' : c.return_pct !== null ? 'text-emerald-600' : ''}`}>{pct(c.return_pct)}</td>
+                      <td className="p-1">
+                        {c.traded ? <span className="text-emerald-700">Yes{c.traded_date ? ` · ${c.traded_date}` : ''}</span> : <span className="text-zinc-400">Not traded</span>}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

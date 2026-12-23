@@ -7327,6 +7327,8 @@ export type TrackedCall = {
   exit_date: string | null
   exit_price: number | null
   return_pct: number | null
+  traded: boolean
+  traded_date: string | null
 }
 export type CallSummary = {
   calls: number; open: number; closed: number; target: number; stop: number; time: number

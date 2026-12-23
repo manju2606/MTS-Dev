@@ -52,3 +52,20 @@ def test_traded_quantity_reads_nse_units():
     assert _traded_quantity("1.2 Cr") == 12000000
     assert _traded_quantity("350,000") == 350000
     assert _traded_quantity(None) is None
+
+
+async def test_only_f_and_o_listed_stocks_are_short_eligible(monkeypatch):
+    from app.services import agentic_intraday_service as svc_mod
+
+    fo = {"symbol": "FOSTOCK", "net_price": 1.0, "ltp": 10.0}
+    gainers = {"index": "x", "data": {"NIFTY": {"data": []}, "FOSec": {"data": [fo]}}}
+    losers = {
+        "index": "y",
+        "data": {"NIFTY": {"data": [{"symbol": "CASHONLY", "net_price": -2.0, "ltp": 5.0}]}},
+    }
+    svc_mod._FO_SYMBOLS.clear()
+    monkeypatch.setattr(nse_client, "cmmkt_client", _FakeNse(gainers, losers), raising=False)
+    await intraday.live_shortlist()
+    assert intraday.short_eligible("FOSTOCK")
+    assert not intraday.short_eligible("CASHONLY")
+    assert not intraday.short_eligible("NEVERSEEN")

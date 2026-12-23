@@ -186,6 +186,15 @@ async def intraday_entries(
             await svc.log_activity(db, "intraday", "BARS_UNAVAILABLE", sym, {"error": err})
             continue
         signals = S.evaluate_all(bars)
+        if any(sig.side == "SELL" for sig in signals) and not short_eligible(sym):
+            await svc.log_activity(
+                db,
+                "intraday",
+                "SHORT_NOT_ELIGIBLE",
+                sym,
+                {"signals": [sig.strategy for sig in signals if sig.side == "SELL"]},
+            )
+            signals = [sig for sig in signals if sig.side == "BUY"]
         if not signals:
             continue
         ok, why = confirm_setup(bars, signals)
@@ -347,6 +356,16 @@ def _traded_quantity(text: object) -> int | None:
         return None
 
 
+# F&O-eligible symbols seen in NSE's live lists. Only these may be shorted intraday in the cash
+# segment. Filled by _live_movers, read by intraday_entries.
+_FO_SYMBOLS: set[str] = set()
+
+
+def short_eligible(symbol: str) -> bool:
+    """True only for stocks seen on NSE's F&O list. Unknown stocks are not shorted."""
+    return symbol.upper() in _FO_SYMBOLS
+
+
 async def _live_movers() -> dict[str, tuple[float, Decimal | None, int | None]]:
     """NIFTY 50 gainers and losers from NSE: symbol -> (size of move %, last price, volume)."""
     from app.infra.nse_mcp.client import cmmkt_client
@@ -357,7 +376,11 @@ async def _live_movers() -> dict[str, tuple[float, Decimal | None, int | None]]:
             payload = await asyncio.wait_for(cmmkt_client.call_tool(tool, {}), timeout=30)
         except Exception:
             continue
-        rows = (((payload or {}).get("data") or {}).get("NIFTY") or {}).get("data") or []
+        data = (payload or {}).get("data") or {}
+        for row in data.get("FOSec", {}).get("data") or []:
+            if row.get("symbol"):
+                _FO_SYMBOLS.add(str(row["symbol"]).upper())
+        rows = (data.get("NIFTY") or {}).get("data") or []
         for row in rows:
             sym = str(row.get("symbol") or "").upper()
             pct = row.get("net_price")

@@ -151,3 +151,35 @@ async def test_missing_quote_places_nothing(monkeypatch):
         out = await intraday.intraday_entries(db, p, ["CCC"])
         await db.commit()
     assert out == []
+
+
+async def test_an_exhausted_fetch_budget_skips_symbols_and_places_nothing(monkeypatch):
+    await _reset()
+
+    async def bars(_sym):
+        return _breakout_bars()
+
+    monkeypatch.setattr(intraday, "fetch_bars", bars)
+    monkeypatch.setattr(intraday, "FETCH_BUDGET_SECONDS", -1.0)
+    timings: dict[str, float] = {}
+    async with Session() as db:
+        p = await svc.get_or_create_portfolio(db)
+        out = await intraday.intraday_entries(db, p, ["DDD", "EEE"], timings=timings)
+        await db.commit()
+    assert out == []
+    assert "fetch" in timings and "evaluate" in timings
+    async with Session() as db:
+        orders = (await db.execute(select(PaperOrderORM))).scalars().all()
+        skipped = (
+            (
+                await db.execute(
+                    select(AgentActivityLogORM).where(
+                        AgentActivityLogORM.action == "BARS_UNAVAILABLE"
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert orders == []
+    assert len(skipped) == 2

@@ -166,9 +166,12 @@ async def job_intraday_scan() -> None:
             symbols = await scanner.last_good_universe(db) or []
         if not symbols:
             return
-        results = await intraday_svc.intraday_entries(db, p, symbols[:INTRADAY_UNIVERSE_LIMIT])
+        timings: dict[str, float] = {}
+        results = await intraday_svc.intraday_entries(
+            db, p, symbols[:INTRADAY_UNIVERSE_LIMIT], timings=timings
+        )
         await db.commit()
-        log.info("agentic_intraday_scan", symbols=len(symbols), evaluated=len(results))
+        log.info("agentic_intraday_scan", symbols=len(symbols), evaluated=len(results), **timings)
 
 
 async def job_scan_cycle() -> None:

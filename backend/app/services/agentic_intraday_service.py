@@ -14,6 +14,7 @@ Guards:
 from __future__ import annotations
 
 import asyncio
+import time
 from datetime import datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
@@ -84,33 +85,58 @@ def _target2(entry: Decimal, target: Decimal, side: str) -> Decimal:
     return entry + distance * D("1.5")
 
 
-async def intraday_entries(db: AsyncSession, p, symbols: list[str], *, cfg=None) -> list[dict]:
-    """Evaluate intraday signals on each symbol and place the valid ones as paper entries."""
+FETCH_BUDGET_SECONDS = 90.0
+QUOTE_TIMEOUT_SECONDS = 15.0
+
+
+async def intraday_entries(
+    db: AsyncSession,
+    p,
+    symbols: list[str],
+    *,
+    cfg=None,
+    timings: dict[str, float] | None = None,
+) -> list[dict]:
+    """Evaluate intraday signals on each symbol and place the valid ones as paper entries.
+
+    Bar fetching has a total time budget: symbols not fetched in time are skipped and logged.
+    Each symbol's live quote is fetched once, only when it has a signal, with a time limit.
+    """
     from app.domain.services.agentic_paper.config import AgentConfig
 
     cfg = cfg or AgentConfig()
+    timings = timings if timings is not None else {}
     day = datetime.now(IST).date().isoformat()
     sem = asyncio.Semaphore(CONCURRENCY)
+    deadline = time.monotonic() + FETCH_BUDGET_SECONDS
 
     async def one(sym: str):
         async with sem:
+            if time.monotonic() >= deadline:
+                return sym, [], "fetch budget used up"
             try:
                 return sym, await fetch_bars(sym), None
             except Exception as exc:
                 return sym, [], str(exc)[:160]
 
+    t = time.monotonic()
     fetched = await asyncio.gather(*(one(s) for s in symbols))
+    timings["fetch"] = round(time.monotonic() - t, 2)
     results: list[dict] = []
     entered_today: set[str] = set()
+    t = time.monotonic()
     for sym, bars, err in fetched:
         if err:
             await svc.log_activity(db, "intraday", "BARS_UNAVAILABLE", sym, {"error": err})
             continue
-        for sig in S.evaluate_all(bars):
+        signals = S.evaluate_all(bars)
+        if not signals:
+            continue
+        quote = await _quote_bounded(sym)
+        for sig in signals:
             if sym in entered_today:
                 break  # one intraday entry per symbol per day
             key = f"intraday:{sym}:{day}"
-            quote = await scanner.nse_quote(sym)
             evidence = {
                 "strategy": sig.strategy,
                 "side": sig.side,
@@ -151,4 +177,12 @@ async def intraday_entries(db: AsyncSession, p, symbols: list[str], *, cfg=None)
             results.append(
                 {"symbol": sym, "strategy": sig.strategy, "side": sig.side, "result": res}
             )
+    timings["evaluate"] = round(time.monotonic() - t, 2)
     return results
+
+
+async def _quote_bounded(symbol: str):
+    try:
+        return await asyncio.wait_for(scanner.nse_quote(symbol), timeout=QUOTE_TIMEOUT_SECONDS)
+    except TimeoutError:
+        return None

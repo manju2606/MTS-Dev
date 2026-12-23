@@ -13,7 +13,7 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
-from app.domain.services.intraday.signals import Bar
+from app.domain.services.mts_pro.indicators import Bar
 from app.domain.services.mts_pro.strategies import AGENTS, AgentSignal
 
 # Approximate round-trip cost for an intraday equity trade, percent of the fill: brokerage, STT,

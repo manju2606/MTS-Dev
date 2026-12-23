@@ -10,10 +10,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from app.domain.services.agentic_paper.regime import adx as adx_scalar
-from app.domain.services.agentic_paper.regime import atr_series, ema
-from app.domain.services.intraday.backtest import _rsi14
-from app.domain.services.intraday.signals import Bar, latest_session, vwap_series
+from app.domain.services.mts_pro.indicators import Bar, atr_series, ema, latest_session, vwap_series
+from app.domain.services.mts_pro.indicators import adx as adx_scalar
+from app.domain.services.mts_pro.indicators import rsi as _rsi14
 
 STOP_ATR = 1.0
 TARGET_ATR = 2.0
@@ -147,19 +146,21 @@ def _supertrend_direction(bars: list[Bar], period: int = 10, mult: float = 3.0) 
     """+1 for an uptrend, -1 for a downtrend, one value per bar."""
     atr = atr_series([b.high for b in bars], [b.low for b in bars], [b.close for b in bars], period)
     dirs: list[int] = []
-    upper = lower = None
     direction = 1
+    upper = lower = 0.0
     for i, b in enumerate(bars):
-        if i >= len(atr):
+        if i < period - 1 or i - (period - 1) >= len(atr):
             dirs.append(direction)
             continue
+        a = atr[i - (period - 1)]
         mid = (b.high + b.low) / 2
-        bu, bl = mid + mult * atr[i], mid - mult * atr[i]
-        if upper is None:
+        bu, bl = mid + mult * a, mid - mult * a
+        if i == period - 1:
             upper, lower = bu, bl
         else:
-            upper = bu if bu < upper or bars[i - 1].close > upper else upper
-            lower = bl if bl > lower or bars[i - 1].close < lower else lower
+            prev_close = bars[i - 1].close
+            upper = bu if (bu < upper or prev_close > upper) else upper
+            lower = bl if (bl > lower or prev_close < lower) else lower
         if direction == 1 and b.close < lower:
             direction = -1
         elif direction == -1 and b.close > upper:

@@ -35,15 +35,19 @@ class AgentTrade:
     r_net: float
 
 
-def _simulate(sig: AgentSignal, fill: float, day_bars: list[Bar], start: int) -> tuple[str, float]:
-    stop, target = (
-        (fill - sig.atr, fill + 2 * sig.atr)
-        if sig.side == "BUY"
-        else (
-            fill + sig.atr,
-            fill - 2 * sig.atr,
-        )
-    )
+def _simulate(
+    sig: AgentSignal,
+    fill: float,
+    day_bars: list[Bar],
+    start: int,
+    stop_mult: float = 1.0,
+    target_mult: float = 2.0,
+) -> tuple[str, float]:
+    d_stop, d_target = stop_mult * sig.atr, target_mult * sig.atr
+    if sig.side == "BUY":
+        stop, target = fill - d_stop, fill + d_target
+    else:
+        stop, target = fill + d_stop, fill - d_target
     for j in range(start, len(day_bars)):
         b = day_bars[j]
         if sig.side == "BUY":

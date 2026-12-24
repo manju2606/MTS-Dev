@@ -168,6 +168,22 @@ async def job_mtf_sweep() -> None:
         )
 
 
+async def job_fix_poll() -> None:
+    """Every 5 minutes, 08:00-17:00 IST on trading days: run fixes from approved replies."""
+    if not is_trading_day(_today()):
+        return
+    from app.services import agentic_fix_service as fix
+
+    try:
+        async with AsyncSessionLocal() as db:
+            out = await fix.poll(db)
+            await db.commit()
+        if out["executed"] or out["rejected"]:
+            log.info("agentic_fix_poll", **out)
+    except Exception as exc:
+        log.error("agentic_fix_poll.failed", error=type(exc).__name__)
+
+
 async def job_readiness() -> None:
     """Every 15 minutes, 08:00-16:45 IST on trading days: can the engine trade, and if not, why."""
     if not is_trading_day(_today()):
@@ -586,6 +602,14 @@ AGENT_JOBS: list[dict] = [
         "func": lambda: job_mtf_sweep(),
         "gate": _trading_day_gate,
         "trigger": dict(day_of_week="mon-fri", hour="10-15", minute=40, second=0),
+    },
+    {
+        "id": "agentic_fix_poll",
+        "label": "Fix replies from email (5-minute check)",
+        "schedule": "Every 5 minutes, 08:00-17:00 on trading days",
+        "func": lambda: job_fix_poll(),
+        "gate": _trading_day_gate,
+        "trigger": dict(day_of_week="mon-fri", hour="8-16", minute="*/5", second=25),
     },
     {
         "id": "agentic_readiness",

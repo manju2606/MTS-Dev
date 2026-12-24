@@ -167,7 +167,9 @@ async def record(db: AsyncSession) -> dict[str, Any]:
     return result
 
 
-def _html(result: dict[str, Any], failing: list[dict[str, Any]]) -> str:
+def _html(
+    result: dict[str, Any], failing: list[dict[str, Any]], codes: dict[str, str] | None = None
+) -> str:
     rows = "".join(
         f"<tr><td style='padding:4px 10px'>{'OK' if c['ok'] else 'FAILED'}</td>"
         f"<td style='padding:4px 10px'>{c['label']}</td>"
@@ -186,8 +188,26 @@ def _html(result: dict[str, Any], failing: list[dict[str, Any]]) -> str:
         + intro
         + "<table style='border-collapse:collapse' border='1' cellpadding='0'>"
         + rows
-        + "</table></div>"
+        + "</table>"
+        + _reply_block(codes)
+        + "</div>"
     )
+
+
+def _reply_block(codes: dict[str, str] | None) -> str:
+    if not codes:
+        return ""
+    lines = "".join(
+        f"<li>Reply with <b>FIX {a} {c}</b> to {_describe(a)}</li>" for a, c in codes.items()
+    )
+    return (
+        "<p><b>Fix by reply</b> (reply from manju2606@gmail.com; codes expire in 2 hours):</p>"
+        f"<ul>{lines}</ul>"
+    )
+
+
+def _describe(action: str) -> str:
+    return {"RESCAN": "run the scanner now", "PAUSE": "pause the engine"}.get(action, action)
 
 
 async def _notify(db: AsyncSession, result: dict[str, Any], failing: list[dict[str, Any]]) -> None:
@@ -202,7 +222,12 @@ async def _notify(db: AsyncSession, result: dict[str, Any], failing: list[dict[s
             return
         subject = "READY for trading (daily check)"
         key = f"readiness-ready:{today}"
-    html = _html(result, failing)
+    codes = None
+    if failing:
+        from app.services import agentic_fix_service as fix
+
+        codes = await fix.issue_codes(db)
+    html = _html(result, failing, codes)
     try:
         await notify.enqueue(
             db, category="readiness", subject=subject, body_html=html, dedupe_key=key

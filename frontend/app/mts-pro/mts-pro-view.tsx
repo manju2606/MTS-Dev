@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { NavBar } from '@/components/nav-bar'
 import {
@@ -11,10 +11,49 @@ import {
   type MtsProBacktest,
   type MtsProSnapshot,
   type MtsProTrade,
+  type MtsProLeaderboard,
+  type MtsProBacktestTrade,
 } from '@/lib/api'
 
 const money = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `₹${v.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`)
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${v.toFixed(1)}%`)
+
+type MtsProLeaderboardRow = MtsProLeaderboard['agents'][number]
+type WatchRow = MtsProSnapshot['market']['watchlist'][number] & { vs_vwap: number | null; sig_count: number }
+type MtsProOpenRow = MtsProSnapshot['open_positions'][number]
+
+type SortApi<T> = { rows: T[]; key: keyof T | null; desc: boolean; toggle: (k: keyof T) => void }
+
+// Sort any table: click a column header to sort by it, click again to reverse.
+function useSortable<T extends object>(rows: T[], initial: keyof T): SortApi<T> {
+  const [key, setKey] = useState<keyof T | null>(initial)
+  const [desc, setDesc] = useState(true)
+  const sorted = useMemo(() => {
+    if (key === null) return rows
+    return [...rows].sort((a, b) => {
+      const av = a[key] as unknown
+      const bv = b[key] as unknown
+      if (av == null && bv == null) return 0
+      if (av == null) return 1
+      if (bv == null) return -1
+      const c = typeof av === 'number' && typeof bv === 'number' ? av - bv : String(av).localeCompare(String(bv))
+      return desc ? -c : c
+    })
+  }, [rows, key, desc])
+  const toggle = (k: keyof T) => {
+    if (k === key) setDesc(!desc)
+    else { setKey(k); setDesc(true) }
+  }
+  return { rows: sorted, key, desc, toggle }
+}
+
+function SortTh<T>({ label, k, sort }: { label: string; k: keyof T & string; sort: SortApi<T> }) {
+  return (
+    <th className="cursor-pointer select-none p-1 hover:text-zinc-900 dark:hover:text-zinc-100" onClick={() => sort.toggle(k)}>
+      {label}{sort.key === k ? (sort.desc ? ' ▼' : ' ▲') : ''}
+    </th>
+  )
+}
 
 function StockChart({ stock, positions }: { stock: NonNullable<MtsProSnapshot['market']['watchlist'][number]> | { symbol: string; bars: number[]; vwap_line: number[] }; positions: MtsProSnapshot['open_positions'] }) {
   const W = 720
@@ -103,7 +142,12 @@ function BacktestDashboard({ token, horizon }: { token: string; horizon: 'intrad
   }
 
   const trades = (run?.trades ?? []).filter(t => agentFilter === 'ALL' || t.agent === agentFilter)
+  const tr = useSortable(trades, 'day')
   const agents = run ? Object.keys(run.summary) : []
+  const sumRows = useSortable(
+    agents.map(a => ({ agent: a, trades: run?.summary[a]?.trades ?? 0, pnl: run?.summary[a]?.pnl_inr ?? 0 })),
+    'pnl',
+  )
 
   return (
     <section className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
@@ -136,10 +180,10 @@ function BacktestDashboard({ token, horizon }: { token: string; horizon: 'intrad
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="text-gray-500">
-                    <tr><th className="p-1">Agent</th><th className="p-1">Trades</th><th className="p-1">Win rate</th><th className="p-1">Gross per trade</th><th className="p-1">Cost per trade</th><th className="p-1">Net per trade</th><th className="p-1">Profit factor</th><th className="p-1">P&amp;L</th><th className="p-1">Max drawdown</th><th className="p-1">Sample</th></tr>
+                    <tr><SortTh<{ agent: string; trades: number; pnl: number }> label="Agent" k="agent" sort={sumRows} /><SortTh<{ agent: string; trades: number; pnl: number }> label="Trades" k="trades" sort={sumRows} /><th className="p-1">Win rate</th><th className="p-1">Gross per trade</th><th className="p-1">Cost per trade</th><th className="p-1">Net per trade</th><th className="p-1">Profit factor</th><th className="p-1">P&amp;L</th><th className="p-1">Max drawdown</th><th className="p-1">Sample</th></tr>
                   </thead>
                   <tbody>
-                    {agents.map(a => {
+                    {sumRows.rows.map(({ agent: a }) => {
                       const s = run.summary[a]
                       return (
                         <tr key={a} className="border-t border-gray-100 dark:border-gray-800">
@@ -171,10 +215,10 @@ function BacktestDashboard({ token, horizon }: { token: string; horizon: 'intrad
                 <div className="mt-2 max-h-96 overflow-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="sticky top-0 bg-white text-gray-500 dark:bg-gray-900">
-                      <tr><th className="p-1">Day</th><th className="p-1">Agent</th><th className="p-1">Stock</th><th className="p-1">Side</th><th className="p-1">Fill</th><th className="p-1">Exit</th><th className="p-1">Outcome</th><th className="p-1">Net R</th><th className="p-1">P&amp;L</th></tr>
+                      <tr><SortTh<MtsProBacktestTrade> label="Day" k="day" sort={tr} /><SortTh<MtsProBacktestTrade> label="Agent" k="agent" sort={tr} /><SortTh<MtsProBacktestTrade> label="Stock" k="symbol" sort={tr} /><th className="p-1">Side</th><SortTh<MtsProBacktestTrade> label="Fill" k="fill" sort={tr} /><SortTh<MtsProBacktestTrade> label="Exit" k="exit" sort={tr} /><SortTh<MtsProBacktestTrade> label="Outcome" k="outcome" sort={tr} /><SortTh<MtsProBacktestTrade> label="Net R" k="r_net" sort={tr} /><SortTh<MtsProBacktestTrade> label="P&amp;L" k="pnl_inr" sort={tr} /></tr>
                     </thead>
                     <tbody>
-                      {trades.map((t, i) => (
+                      {tr.rows.map((t, i) => (
                         <tr key={`${t.day}-${t.agent}-${t.symbol}-${i}`} className="border-t border-gray-100 dark:border-gray-800">
                           <td className="p-1">{t.day}</td><td className="p-1">{t.agent}</td><td className="p-1 font-medium">{t.symbol}</td>
                           <td className="p-1">{t.side ?? 'BUY'}</td><td className="p-1">{t.fill}</td><td className="p-1">{t.exit}{t.exit_day ? ` (${t.exit_day})` : ''}</td>
@@ -215,6 +259,14 @@ export default function MtsProView() {
 
   const board = snap ? { agents: snap.agents, ranking_note: '' } : null
   const watch = snap?.market.watchlist ?? []
+  const watchRows = useMemo(
+    () => watch.map(w => ({ ...w, vs_vwap: w.vwap ? ((w.last - w.vwap) / w.vwap) * 100 : null, sig_count: w.signals.length })),
+    [watch],
+  )
+  const wl = useSortable(watchRows, 'change_pct')
+  const lb = useSortable(snap?.agents ?? [], 'net_pnl')
+  const op = useSortable(snap?.open_positions ?? [], 'symbol')
+  const rt = useSortable(trades, 'entry_time')
   const current = watch.find(w => w.symbol === (selected ?? watch[0]?.symbol)) ?? null
 
   return (
@@ -234,13 +286,13 @@ export default function MtsProView() {
               <table className="w-full text-left text-xs">
                 <thead className="text-gray-500">
                   <tr>
-                    <th className="p-1">Agent</th><th className="p-1">Capital</th><th className="p-1">Net P&amp;L</th><th className="p-1">Return</th>
-                    <th className="p-1">Trades</th><th className="p-1">Win rate</th><th className="p-1">Profit factor</th>
-                    <th className="p-1">Expectancy</th><th className="p-1">Max drawdown</th><th className="p-1">Open</th><th className="p-1">Sample</th>
+                    <SortTh<MtsProLeaderboardRow> label="Agent" k="name" sort={lb} /><SortTh<MtsProLeaderboardRow> label="Capital" k="capital" sort={lb} /><SortTh<MtsProLeaderboardRow> label="Net P&amp;L" k="net_pnl" sort={lb} /><SortTh<MtsProLeaderboardRow> label="Return" k="net_return_pct" sort={lb} />
+                    <SortTh<MtsProLeaderboardRow> label="Trades" k="trades" sort={lb} /><SortTh<MtsProLeaderboardRow> label="Win rate" k="win_rate_pct" sort={lb} /><SortTh<MtsProLeaderboardRow> label="Profit factor" k="profit_factor" sort={lb} />
+                    <SortTh<MtsProLeaderboardRow> label="Expectancy" k="expectancy" sort={lb} /><SortTh<MtsProLeaderboardRow> label="Max drawdown" k="max_drawdown" sort={lb} /><SortTh<MtsProLeaderboardRow> label="Open" k="open_positions" sort={lb} /><SortTh<MtsProLeaderboardRow> label="Sample" k="enough_sample" sort={lb} />
                   </tr>
                 </thead>
                 <tbody>
-                  {board.agents.map(a => (
+                  {lb.rows.map(a => (
                     <tr key={a.key} className="border-t border-gray-100 dark:border-gray-800">
                       <td className="p-1 font-medium">{a.name}</td>
                       <td className="p-1">{money(a.capital)}</td>
@@ -269,10 +321,10 @@ export default function MtsProView() {
               <div className="mt-3 overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="text-gray-500">
-                    <tr><th className="p-1">Stock</th><th className="p-1">Last</th><th className="p-1">Change</th><th className="p-1">VWAP</th><th className="p-1">Price vs VWAP</th><th className="p-1">RSI</th><th className="p-1">Trend</th><th className="p-1">Signals now</th></tr>
+                    <tr><SortTh<WatchRow> label="Stock" k="symbol" sort={wl} /><SortTh<WatchRow> label="Last" k="last" sort={wl} /><SortTh<WatchRow> label="Change" k="change_pct" sort={wl} /><SortTh<WatchRow> label="VWAP" k="vwap" sort={wl} /><SortTh<WatchRow> label="Price vs VWAP" k="vs_vwap" sort={wl} /><SortTh<WatchRow> label="RSI" k="rsi" sort={wl} /><SortTh<WatchRow> label="Trend" k="trend" sort={wl} /><SortTh<WatchRow> label="Signals now" k="sig_count" sort={wl} /></tr>
                   </thead>
                   <tbody>
-                    {watch.map(w => (
+                    {wl.rows.map(w => (
                       <tr key={w.symbol} onClick={() => setSelected(w.symbol)} className={`cursor-pointer border-t border-gray-100 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800 ${current?.symbol === w.symbol ? 'bg-indigo-50 dark:bg-indigo-950' : ''}`}>
                         <td className="p-1 font-medium">{w.symbol}</td>
                         <td className="p-1">{w.last}</td>
@@ -299,9 +351,9 @@ export default function MtsProView() {
               <p className="mt-2 text-xs text-gray-500">No open positions.</p>
             ) : (
               <table className="mt-3 w-full text-left text-xs">
-                <thead className="text-gray-500"><tr><th className="p-1">Agent</th><th className="p-1">Stock</th><th className="p-1">Side</th><th className="p-1">Entry</th><th className="p-1">Stop</th><th className="p-1">Target</th><th className="p-1">Qty</th><th className="p-1">Since</th></tr></thead>
+                <thead className="text-gray-500"><tr><SortTh<MtsProOpenRow> label="Agent" k="agent" sort={op} /><SortTh<MtsProOpenRow> label="Stock" k="symbol" sort={op} /><SortTh<MtsProOpenRow> label="Side" k="side" sort={op} /><SortTh<MtsProOpenRow> label="Entry" k="entry" sort={op} /><SortTh<MtsProOpenRow> label="Stop" k="stop" sort={op} /><SortTh<MtsProOpenRow> label="Target" k="target" sort={op} /><SortTh<MtsProOpenRow> label="Qty" k="quantity" sort={op} /><SortTh<MtsProOpenRow> label="Since" k="entry_time" sort={op} /></tr></thead>
                 <tbody>
-                  {snap.open_positions.map((p, i) => (
+                  {op.rows.map((p, i) => (
                     <tr key={`${p.agent}-${p.symbol}-${i}`} className="border-t border-gray-100 dark:border-gray-800">
                       <td className="p-1">{p.agent}</td><td className="p-1 font-medium">{p.symbol}</td><td className="p-1">{p.side}</td>
                       <td className="p-1">{p.entry}</td><td className="p-1">{p.stop}</td><td className="p-1">{p.target}</td>
@@ -325,10 +377,10 @@ export default function MtsProView() {
             <div className="mt-3 overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="text-gray-500">
-                  <tr><th className="p-1">Agent</th><th className="p-1">Symbol</th><th className="p-1">Side</th><th className="p-1">Entry time</th><th className="p-1">Entry</th><th className="p-1">Stop</th><th className="p-1">Target</th><th className="p-1">Qty</th><th className="p-1">Status</th><th className="p-1">Exit</th><th className="p-1">Net P&amp;L</th></tr>
+                  <tr><SortTh<MtsProTrade> label="Agent" k="agent" sort={rt} /><SortTh<MtsProTrade> label="Symbol" k="symbol" sort={rt} /><SortTh<MtsProTrade> label="Side" k="side" sort={rt} /><SortTh<MtsProTrade> label="Entry time" k="entry_time" sort={rt} /><SortTh<MtsProTrade> label="Entry" k="entry" sort={rt} /><SortTh<MtsProTrade> label="Stop" k="stop" sort={rt} /><SortTh<MtsProTrade> label="Target" k="target" sort={rt} /><SortTh<MtsProTrade> label="Qty" k="quantity" sort={rt} /><SortTh<MtsProTrade> label="Status" k="status" sort={rt} /><SortTh<MtsProTrade> label="Exit" k="exit_price" sort={rt} /><SortTh<MtsProTrade> label="Net P&amp;L" k="net_pnl" sort={rt} /></tr>
                 </thead>
                 <tbody>
-                  {trades.map((t, i) => (
+                  {rt.rows.map((t, i) => (
                     <tr key={`${t.agent}-${t.symbol}-${t.entry_time}-${i}`} className="border-t border-gray-100 dark:border-gray-800">
                       <td className="p-1">{t.agent}</td><td className="p-1 font-medium">{t.symbol}</td><td className="p-1">{t.side}</td>
                       <td className="p-1">{t.entry_time.replace('T', ' ')}</td><td className="p-1">{t.entry}</td><td className="p-1">{t.stop}</td>

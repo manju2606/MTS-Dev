@@ -7197,6 +7197,29 @@ export type MtfTop = {
 }
 export const getMtfTop = (t: string) => agenticFetch<MtfTop>(t, '/mtf-top')
 
+// Early-opportunity sweep: bullish and bearish daily setups over the universe, ranked by score.
+export type EarlyPick = {
+  symbol: string
+  direction: 'bullish' | 'bearish' | 'none'
+  score: number | null
+  signals: Record<string, boolean> | null
+  entry_confirmation: string | null
+  invalidation: string | null
+}
+export type EarlyTop = {
+  as_of?: string
+  universe?: number
+  scored?: number
+  not_finished?: number
+  bullish_count?: number
+  bearish_count?: number
+  bullish: EarlyPick[]
+  bearish: EarlyPick[]
+  note?: string
+  source?: string
+}
+export const getEarlyTop = (t: string) => agenticFetch<EarlyTop>(t, '/early-top')
+
 // BTST evidence: today's candidates with factor breakdown, next to the replay validation.
 export type BtstIntel = {
   status: string

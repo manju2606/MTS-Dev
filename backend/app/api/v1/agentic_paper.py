@@ -757,6 +757,15 @@ async def mtf_top(db: DBSession) -> dict:
     return latest or {"top": [], "ranking": [], "note": "No sweep has run yet today."}
 
 
+@router.get("/early-top", dependencies=[Depends(_enabled)])
+async def early_top(db: DBSession) -> dict:
+    """Latest early-opportunity sweep: bullish and bearish lists, ranked by score."""
+    from app.services import agentic_early_sweep_service as early_svc
+
+    latest = await early_svc.latest(db)
+    return latest or {"bullish": [], "bearish": [], "note": "No sweep has run yet today."}
+
+
 @router.get("/btst-intel", dependencies=[Depends(_enabled)])
 async def btst_intel(db: DBSession) -> dict:
     """Today's BTST candidates with factor breakdown, next to the replay validation."""

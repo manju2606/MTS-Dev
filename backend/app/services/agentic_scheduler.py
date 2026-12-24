@@ -168,6 +168,24 @@ async def job_mtf_sweep() -> None:
         )
 
 
+async def job_early_sweep() -> None:
+    """Hourly at :50 in the session: early-opportunity bullish and bearish lists, ranked."""
+    if not is_trading_day(_today()):
+        return
+    from app.services import agentic_early_sweep_service as early_svc
+
+    async with AsyncSessionLocal() as db:
+        result = await early_svc.record(db)
+        await db.commit()
+        log.info(
+            "agentic_early_sweep",
+            scored=result["scored"],
+            bullish=result["bullish_count"],
+            bearish=result["bearish_count"],
+            seconds=result["seconds"],
+        )
+
+
 async def job_market_summary() -> None:
     """Every hour, 09:00 to 16:00 IST on trading days: market summary for the Intelligence tab."""
     if not is_trading_day(_today()):
@@ -539,6 +557,14 @@ AGENT_JOBS: list[dict] = [
         "func": lambda: job_mtf_sweep(),
         "gate": _trading_day_gate,
         "trigger": dict(day_of_week="mon-fri", hour="10-15", minute=40, second=0),
+    },
+    {
+        "id": "agentic_early_sweep",
+        "label": "Early opportunity sweep (bullish and bearish)",
+        "schedule": "Hourly at :50, 10:50-15:50 on trading days",
+        "func": lambda: job_early_sweep(),
+        "gate": _trading_day_gate,
+        "trigger": dict(day_of_week="mon-fri", hour="10-15", minute=50, second=0),
     },
     {
         "id": "agentic_market_summary",

@@ -168,6 +168,35 @@ async def job_mtf_sweep() -> None:
         )
 
 
+async def job_readiness() -> None:
+    """Every 15 minutes, 08:00-16:45 IST on trading days: can the engine trade, and if not, why."""
+    if not is_trading_day(_today()):
+        return
+    from app.services import agentic_readiness_service as ready_svc
+
+    try:
+        async with AsyncSessionLocal() as db:
+            result = await ready_svc.record(db)
+            await db.commit()
+        log.info("agentic_readiness", status=result["status"], failing=result["failing"])
+    except Exception as exc:
+        # The database or the queue is down, so the normal path cannot send the alert.
+        log.error("agentic_readiness.crashed", error=type(exc).__name__)
+        if settings.AGENTIC_PAPER_NOTIFY_EMAIL:
+            from app.infra.email.client import send_email
+
+            await send_email(
+                to=settings.AGENTIC_PAPER_NOTIFY_EMAIL,
+                subject="NOT READY for trading: readiness check could not run",
+                html=(
+                    "<p>The readiness check failed to run at "
+                    f"{datetime.now(IST).strftime('%H:%M')} IST ({type(exc).__name__}). "
+                    "Trading status is unknown until it runs again.</p>"
+                ),
+                priority=True,
+            )
+
+
 async def job_early_sweep() -> None:
     """Hourly at :50 in the session: early-opportunity bullish and bearish lists, ranked."""
     if not is_trading_day(_today()):
@@ -557,6 +586,14 @@ AGENT_JOBS: list[dict] = [
         "func": lambda: job_mtf_sweep(),
         "gate": _trading_day_gate,
         "trigger": dict(day_of_week="mon-fri", hour="10-15", minute=40, second=0),
+    },
+    {
+        "id": "agentic_readiness",
+        "label": "Trade readiness check (emails on problems)",
+        "schedule": "Every 15 minutes, 08:00-16:45 on trading days",
+        "func": lambda: job_readiness(),
+        "gate": _trading_day_gate,
+        "trigger": dict(day_of_week="mon-fri", hour="8-16", minute="*/15", second=40),
     },
     {
         "id": "agentic_early_sweep",

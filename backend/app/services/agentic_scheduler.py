@@ -501,7 +501,7 @@ AGENT_JOBS: list[dict] = [
         "schedule": "Every 5 minutes, 09:15-15:15",
         "func": lambda: job_intraday_scan(),
         "gate": _market_gate,
-        "trigger": dict(day_of_week="mon-fri", hour="9-15", minute="*/5", second=50),
+        "trigger": dict(day_of_week="mon-fri", hour="9-15", minute="*/5", second=10),
     },
     {
         "id": "agentic_scan_cycle",

@@ -7176,6 +7176,27 @@ export type MarketSummary = {
 export const getMarketSummaries = (t: string) =>
   agenticFetch<MarketSummary[]>(t, '/market-summary?limit=24')
 
+// Multi-timeframe sweep: the top three stocks by alignment score, with the ranking behind them.
+export type MtfPick = {
+  symbol: string
+  alignment_score: number | null
+  label: string | null
+  incomplete: boolean
+  excluded_timeframes: string[]
+  timeframes: Record<string, { trend: string | null; score: number | null; breakout: string | null; relative_volume: number | null }>
+}
+export type MtfTop = {
+  as_of?: string
+  universe?: number
+  scored?: number
+  not_finished?: number
+  top: MtfPick[]
+  ranking?: MtfPick[]
+  note?: string
+  source?: string
+}
+export const getMtfTop = (t: string) => agenticFetch<MtfTop>(t, '/mtf-top')
+
 // BTST evidence: today's candidates with factor breakdown, next to the replay validation.
 export type BtstIntel = {
   status: string

@@ -748,6 +748,15 @@ async def market_summary(
     return await summary_svc.recent(db, limit)
 
 
+@router.get("/mtf-top", dependencies=[Depends(_enabled)])
+async def mtf_top(db: DBSession) -> dict:
+    """Latest multi-timeframe sweep: top three stocks by alignment score, plus the ranking."""
+    from app.services import agentic_mtf_sweep_service as sweep_svc
+
+    latest = await sweep_svc.latest(db)
+    return latest or {"top": [], "ranking": [], "note": "No sweep has run yet today."}
+
+
 @router.get("/btst-intel", dependencies=[Depends(_enabled)])
 async def btst_intel(db: DBSession) -> dict:
     """Today's BTST candidates with factor breakdown, next to the replay validation."""

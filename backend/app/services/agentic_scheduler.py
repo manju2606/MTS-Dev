@@ -151,6 +151,23 @@ async def job_exit_check() -> None:
 INTRADAY_UNIVERSE_LIMIT = 30
 
 
+async def job_mtf_sweep() -> None:
+    """Hourly at :40 in the session: score the universe on several timeframes, keep top 3."""
+    if not is_trading_day(_today()):
+        return
+    from app.services import agentic_mtf_sweep_service as sweep_svc
+
+    async with AsyncSessionLocal() as db:
+        result = await sweep_svc.record(db)
+        await db.commit()
+        log.info(
+            "agentic_mtf_sweep",
+            scored=result["scored"],
+            not_finished=result["not_finished"],
+            seconds=result["seconds"],
+        )
+
+
 async def job_market_summary() -> None:
     """Every hour, 09:00 to 16:00 IST on trading days: market summary for the Intelligence tab."""
     if not is_trading_day(_today()):
@@ -514,6 +531,14 @@ AGENT_JOBS: list[dict] = [
         "func": lambda: job_intraday_scan(),
         "gate": _market_gate,
         "trigger": dict(day_of_week="mon-fri", hour="9-15", minute="*/5", second=10),
+    },
+    {
+        "id": "agentic_mtf_sweep",
+        "label": "Multi-timeframe sweep (top 3)",
+        "schedule": "Hourly at :40, 10:40-15:40 on trading days",
+        "func": lambda: job_mtf_sweep(),
+        "gate": _trading_day_gate,
+        "trigger": dict(day_of_week="mon-fri", hour="10-15", minute=40, second=0),
     },
     {
         "id": "agentic_market_summary",

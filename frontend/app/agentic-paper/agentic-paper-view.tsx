@@ -8,6 +8,7 @@ import { NavBar } from '@/components/nav-bar'
 import { RegimeTab, MtfTab, EarlyTab, WinRateTab, ModelsTab, MissedTab, QualityTab, AllocationTab, OptimizerTab } from '@/app/agentic-insights/agentic-insights-view'
 import { MarketIntelPanel } from '@/app/market-intel/market-intel-view'
 import { MarketSummaryPanel } from '@/components/market-summary-panel'
+import { MtfTop3Panel } from '@/components/mtf-top3-panel'
 import { BtstIntelPanel } from '@/app/btst-intel/btst-intel-view'
 import { SwingIntelPanel } from '@/components/swing-intel-panel'
 import { IntradayIntelPanel } from '@/components/intraday-intel-panel'
@@ -557,7 +558,12 @@ export default function AgenticPaperView() {
                 <CatalystsPanel token={token} />
               </section>
             )}
-            {tab === 'mtf' && <MtfTab token={token} />}
+            {tab === 'mtf' && (
+              <section className="space-y-4">
+                <MtfTop3Panel token={token} />
+                <MtfTab token={token} />
+              </section>
+            )}
             {tab === 'early' && <EarlyTab token={token} />}
             {tab === 'btst' && <BtstIntelPanel token={token} />}
             {tab === 'swing' && <SwingIntelPanel token={token} />}

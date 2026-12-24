@@ -246,6 +246,7 @@ export default function MtsProView() {
   const [trades, setTrades] = useState<MtsProTrade[]>([])
   const [selected, setSelected] = useState<string | null>(null)
   const [agentPick, setAgentPick] = useState<string | null>(null)
+  const [mtsTab, setMtsTab] = useState<'agents' | 'sglt'>('agents')
   const [err, setErr] = useState('')
 
   useEffect(() => {
@@ -276,6 +277,26 @@ export default function MtsProView() {
     <div className="min-h-screen bg-gray-50 dark:bg-gray-950">
       <NavBar active="MTS PRO" />
       <main className="mx-auto max-w-6xl space-y-4 p-4">
+        <div className="flex gap-1 border-b border-gray-200 dark:border-gray-800">
+          {([
+            ['agents', 'Agents and trades'],
+            ['sglt', 'SGLT (paper)'],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              onClick={() => setMtsTab(key)}
+              className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium ${
+                mtsTab === key
+                  ? 'border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400'
+                  : 'border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {mtsTab === 'sglt' && token && <SgltSection token={token} />}
+        {mtsTab === 'agents' && (<>
         <header>
           <h1 className="text-lg font-semibold">MTS PRO</h1>
           <p className="text-xs text-gray-500">Six independent paper agents, each with its own portfolio. Research only: nothing here places a broker order.</p>
@@ -377,8 +398,6 @@ export default function MtsProView() {
         {token && <BacktestDashboard token={token} horizon="intraday" />}
         {token && <BacktestDashboard token={token} horizon="daily" />}
 
-        {token && <SgltSection token={token} />}
-
         <section className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold">
@@ -416,6 +435,7 @@ export default function MtsProView() {
             </div>
           )}
         </section>
+        </>)}
       </main>
     </div>
   )

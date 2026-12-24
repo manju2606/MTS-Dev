@@ -64,6 +64,7 @@ def test_stop_at_level_two_loses_the_full_position(always_pass):
 
 
 def test_no_entry_when_the_rule_score_is_below_the_minimum(monkeypatch):
+    monkeypatch.setattr(sglt, "MIN_SCORE", 67)
     monkeypatch.setattr(
         sglt,
         "gates_on",

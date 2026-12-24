@@ -7,10 +7,9 @@ Rules (daily bars):
 - Reference price: the previous day's close.
 - Level 1 = reference x 0.95 (-5%). Level 2 = reference x 0.90 (-10%).
 - Trigger: a fresh touch of Level 1 (today's low reaches it, yesterday's close was above it).
-- Gates, all measured on the previous close so nothing uses the trigger day's future:
-  G1 stock close above its 200-day average; G2 RSI(14) at or below 40;
-  G3 Nifty close above its 50-day average.
-- Rule score = 100 x gates passed / 3. Entry only when the score is at least 67 (two gates).
+- Gates (information only, not a filter): G1 stock close above its 200-day average; G2 RSI(14)
+  at or below 40; G3 Nifty close above its 50-day average. Out-of-sample, filtering on them did
+  not beat taking every touch, so the rule set takes every touch.
 - Entry fills at Level 1. Stop = Level 2. Half is sold at the reference price; the rest at
   reference x 1.05, or at the close after 10 trading days.
 - If the stop and a target are both inside one day, the stop is assumed to hit first.
@@ -24,7 +23,7 @@ from typing import Any
 L1_PCT = 0.05
 L2_PCT = 0.10
 RSI_MAX = 40.0
-MIN_SCORE = 67
+MIN_SCORE = 0  # no gate: every fresh Level 1 touch is taken. Gates are shown as information only.
 TIME_STOP_DAYS = 10
 FINAL_TARGET_PCT = 0.05
 COST_PCT = 0.20

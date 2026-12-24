@@ -46,14 +46,13 @@ export function SgltSection({ token }: { token: string }) {
       {data?.status === 'ready' && data.backtest && (
         <div className="mt-3 space-y-4">
           <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
-            <div className="font-semibold">Default settings, chosen by the builder (not validated)</div>
+            <div className="font-semibold">Settings chosen by the builder (no-gate version, 2 years out-of-sample checked)</div>
             <ul className="mt-1 list-disc pl-5">
               <li>Reference price: the previous close. Level 1 is 5% below it, Level 2 is 10% below it.</li>
-              <li>Trigger: a fresh touch of Level 1. Entry fills at Level 1; stop at Level 2.</li>
-              <li>Gates: close above the 200-day average; RSI(14) at or below 40; Nifty above its 50-day average.</li>
-              <li>Rule score = gates passed out of 3 × 100. Entry needs a score of at least 67 (two gates).</li>
+              <li>Trigger: a fresh touch of Level 1. Entry fills at Level 1; stop at Level 2. Every touch is taken.</li>
+              <li>Gates are shown for information only. Filtering on them did not beat taking every touch out-of-sample.</li>
               <li>Exits: half sold at the reference price, the rest at +5% above it, or after 10 trading days.</li>
-              <li>The score is a rule count, not an AI model. Costs 0.20% round trip.</li>
+              <li>Costs 0.20% round trip. No AI model is used.</li>
             </ul>
           </div>
 

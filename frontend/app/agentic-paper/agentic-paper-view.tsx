@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation'
 import { NavBar } from '@/components/nav-bar'
 import { RegimeTab, MtfTab, EarlyTab, WinRateTab, ModelsTab, MissedTab, QualityTab, AllocationTab, OptimizerTab } from '@/app/agentic-insights/agentic-insights-view'
 import { MarketIntelPanel } from '@/app/market-intel/market-intel-view'
+import { MarketSummaryPanel } from '@/components/market-summary-panel'
 import { BtstIntelPanel } from '@/app/btst-intel/btst-intel-view'
 import { SwingIntelPanel } from '@/components/swing-intel-panel'
 import { IntradayIntelPanel } from '@/components/intraday-intel-panel'
@@ -64,7 +65,7 @@ type CachedAgentic = {
 
 type Tab =
   | 'overview' | 'positions' | 'orders' | 'trades' | 'ledger'
-  | 'market' | 'mtf' | 'early' | 'btst' | 'swing' | 'intraday'
+  | 'summary' | 'market' | 'mtf' | 'early' | 'btst' | 'swing' | 'intraday'
   | 'scanner' | 'predictions' | 'candidates'
   | 'execution' | 'tracker' | 'winrate' | 'missed' | 'quality' | 'allocation'
   | 'models' | 'optimizer'
@@ -79,7 +80,7 @@ const GROUPS: { key: string; label: string; tabs: { key: Tab; label: string }[] 
     { key: 'trades', label: 'Completed trades' }, { key: 'ledger', label: 'Portfolio ledger' },
   ] },
   { key: 'intel', label: 'Intelligence', tabs: [
-    { key: 'market', label: 'Market' }, { key: 'mtf', label: 'Multi-timeframe' },
+    { key: 'summary', label: 'Market Summary' }, { key: 'market', label: 'Market' }, { key: 'mtf', label: 'Multi-timeframe' },
     { key: 'early', label: 'Early opportunity' }, { key: 'btst', label: 'BTST' },
     { key: 'swing', label: 'Swing' }, { key: 'intraday', label: 'Intraday' },
   ] },
@@ -537,6 +538,12 @@ export default function AgenticPaperView() {
                     <span key="d" className="text-zinc-500">{a.detail ?? '—'}</span>,
                   ])}
                   empty="No agents registered." />
+              </section>
+            )}
+
+            {tab === 'summary' && (
+              <section className="space-y-4">
+                <MarketSummaryPanel token={token} />
               </section>
             )}
 

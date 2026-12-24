@@ -7160,6 +7160,22 @@ export type MarketIntel = {
 }
 export const getMarketIntel = (t: string) => agenticFetch<MarketIntel>(t, '/market-intel')
 
+// Hourly market summary (09:00-16:00 IST): headline, points, watch list and status.
+export type MarketSummary = {
+  logged_at: string
+  as_of: string
+  headline: string
+  points: string[]
+  status: { session: string; engine: string }
+  watch: { symbol: string; move_pct: number; ltp: number | null }[]
+  indices: { top: { name: string; pct_change: number }[]; bottom: { name: string; pct_change: number }[] }
+  breadth: { advances: number; declines: number; ad_ratio: number | null } | null
+  vix: { last: number | null; pct_change: number | null } | null
+  regime: { trend: string; volatility: string; confidence: number } | null
+}
+export const getMarketSummaries = (t: string) =>
+  agenticFetch<MarketSummary[]>(t, '/market-summary?limit=24')
+
 // BTST evidence: today's candidates with factor breakdown, next to the replay validation.
 export type BtstIntel = {
   status: string

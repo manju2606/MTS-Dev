@@ -738,6 +738,16 @@ async def market_intel() -> dict:
     return await mi.snapshot()
 
 
+@router.get("/market-summary", dependencies=[Depends(_enabled)])
+async def market_summary(
+    _: CurrentUser, db: DBSession, limit: int = Query(24, ge=1, le=100)
+) -> list[dict]:
+    """Hourly market summaries, newest first: headline, points, watch list and status."""
+    from app.services import agentic_market_summary_service as summary_svc
+
+    return await summary_svc.recent(db, limit)
+
+
 @router.get("/btst-intel", dependencies=[Depends(_enabled)])
 async def btst_intel(db: DBSession) -> dict:
     """Today's BTST candidates with factor breakdown, next to the replay validation."""

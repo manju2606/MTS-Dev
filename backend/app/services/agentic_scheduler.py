@@ -151,6 +151,18 @@ async def job_exit_check() -> None:
 INTRADAY_UNIVERSE_LIMIT = 30
 
 
+async def job_market_summary() -> None:
+    """Every hour, 09:00 to 16:00 IST on trading days: market summary for the Intelligence tab."""
+    if not is_trading_day(_today()):
+        return
+    from app.services import agentic_market_summary_service as summary_svc
+
+    async with AsyncSessionLocal() as db:
+        summary = await summary_svc.record(db)
+        await db.commit()
+        log.info("agentic_market_summary", points=len(summary["points"]))
+
+
 async def job_intraday_scan() -> None:
     """Every 5 minutes during the entry window: intraday signals on closed 5-minute candles."""
     now = datetime.now(IST)
@@ -502,6 +514,14 @@ AGENT_JOBS: list[dict] = [
         "func": lambda: job_intraday_scan(),
         "gate": _market_gate,
         "trigger": dict(day_of_week="mon-fri", hour="9-15", minute="*/5", second=10),
+    },
+    {
+        "id": "agentic_market_summary",
+        "label": "Market summary (hourly)",
+        "schedule": "Every hour, 09:00-16:00 on trading days",
+        "func": lambda: job_market_summary(),
+        "gate": _trading_day_gate,
+        "trigger": dict(day_of_week="mon-fri", hour="9-16", minute=0, second=5),
     },
     {
         "id": "agentic_scan_cycle",

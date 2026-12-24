@@ -377,16 +377,19 @@ export default function MtsProView() {
             <div className="mt-3 overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="text-gray-500">
-                  <tr><SortTh<MtsProTrade> label="Agent" k="agent" sort={rt} /><SortTh<MtsProTrade> label="Symbol" k="symbol" sort={rt} /><SortTh<MtsProTrade> label="Side" k="side" sort={rt} /><SortTh<MtsProTrade> label="Entry time" k="entry_time" sort={rt} /><SortTh<MtsProTrade> label="Entry" k="entry" sort={rt} /><SortTh<MtsProTrade> label="Stop" k="stop" sort={rt} /><SortTh<MtsProTrade> label="Target" k="target" sort={rt} /><SortTh<MtsProTrade> label="Qty" k="quantity" sort={rt} /><SortTh<MtsProTrade> label="Status" k="status" sort={rt} /><SortTh<MtsProTrade> label="Exit" k="exit_price" sort={rt} /><SortTh<MtsProTrade> label="Net P&amp;L" k="net_pnl" sort={rt} /></tr>
+                  <tr><SortTh<MtsProTrade> label="Agent" k="agent" sort={rt} /><SortTh<MtsProTrade> label="Symbol" k="symbol" sort={rt} /><SortTh<MtsProTrade> label="Side" k="side" sort={rt} /><SortTh<MtsProTrade> label="Entry date" k="entry_date" sort={rt} /><SortTh<MtsProTrade> label="Entry time" k="entry_time" sort={rt} /><SortTh<MtsProTrade> label="Call price" k="call_price" sort={rt} /><SortTh<MtsProTrade> label="Qty" k="quantity" sort={rt} /><SortTh<MtsProTrade> label="Invested" k="invested" sort={rt} /><SortTh<MtsProTrade> label="Stop" k="stop" sort={rt} /><SortTh<MtsProTrade> label="Target" k="target" sort={rt} /><SortTh<MtsProTrade> label="Status" k="status" sort={rt} /><SortTh<MtsProTrade> label="Exit" k="exit_price" sort={rt} /><SortTh<MtsProTrade> label="Net P&amp;L" k="net_pnl" sort={rt} /><SortTh<MtsProTrade> label="P&amp;L %" k="pnl_pct" sort={rt} /><SortTh<MtsProTrade> label="Agent balance" k="balance_after" sort={rt} /></tr>
                 </thead>
                 <tbody>
                   {rt.rows.map((t, i) => (
                     <tr key={`${t.agent}-${t.symbol}-${t.entry_time}-${i}`} className="border-t border-gray-100 dark:border-gray-800">
                       <td className="p-1">{t.agent}</td><td className="p-1 font-medium">{t.symbol}</td><td className="p-1">{t.side}</td>
-                      <td className="p-1">{t.entry_time.replace('T', ' ')}</td><td className="p-1">{t.entry}</td><td className="p-1">{t.stop}</td>
-                      <td className="p-1">{t.target}</td><td className="p-1">{t.quantity}</td><td className="p-1">{t.status}</td>
+                      <td className="p-1">{t.entry_date}</td><td className="p-1">{t.entry_time.slice(11, 19)}</td>
+                      <td className="p-1">{t.call_price}</td><td className="p-1">{t.quantity}</td><td className="p-1">{money(t.invested)}</td>
+                      <td className="p-1">{t.stop}</td><td className="p-1">{t.target}</td><td className="p-1">{t.status}</td>
                       <td className="p-1">{t.exit_reason ? `${t.exit_reason} @ ${t.exit_price}` : '—'}</td>
                       <td className="p-1">{money(t.net_pnl)}</td>
+                      <td className="p-1">{t.pnl_pct == null ? '—' : `${t.pnl_pct.toFixed(2)}%`}</td>
+                      <td className="p-1">{money(t.balance_after)}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -161,29 +161,49 @@ async def leaderboard(db: AsyncSession) -> dict[str, Any]:
 
 
 async def recent_trades(db: AsyncSession, limit: int = 100) -> list[dict[str, Any]]:
+    """Trade log, newest first. Each row carries the call price, the entry date and time, P&L in
+    rupees and as a percentage of the amount invested, and the agent's balance after the trade.
+    Balance = the agent's own starting capital + its closed net P&L up to that trade."""
+    from app.domain.services.mts_pro.portfolio import AgentLimits
+
     rows = (
-        (await db.execute(select(MtsProTrade).order_by(MtsProTrade.entry_time.desc()).limit(limit)))
+        (await db.execute(select(MtsProTrade).order_by(MtsProTrade.entry_time.asc())))
         .scalars()
         .all()
     )
-    return [
-        {
-            "agent": r.agent_key,
-            "symbol": r.symbol,
-            "side": r.side,
-            "entry_time": r.entry_time.isoformat(),
-            "entry": float(r.entry_price),
-            "stop": float(r.stop),
-            "target": float(r.target),
-            "quantity": r.quantity,
-            "status": r.status,
-            "exit_time": r.exit_time.isoformat() if r.exit_time else None,
-            "exit_price": float(r.exit_price) if r.exit_price is not None else None,
-            "exit_reason": r.exit_reason,
-            "net_pnl": float(r.net_pnl) if r.net_pnl is not None else None,
-        }
-        for r in rows
-    ]
+    capital = AgentLimits().capital
+    balance: dict[str, float] = {}
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        net = float(r.net_pnl) if r.net_pnl is not None else None
+        entry = float(r.entry_price)
+        invested = entry * r.quantity
+        if net is not None:
+            balance[r.agent_key] = balance.get(r.agent_key, capital) + net
+        out.append(
+            {
+                "agent": r.agent_key,
+                "symbol": r.symbol,
+                "side": r.side,
+                "entry_date": r.entry_time.date().isoformat(),
+                "entry_time": r.entry_time.isoformat(),
+                "call_price": entry,
+                "entry": entry,
+                "stop": float(r.stop),
+                "target": float(r.target),
+                "quantity": r.quantity,
+                "invested": round(invested, 2),
+                "status": r.status,
+                "exit_time": r.exit_time.isoformat() if r.exit_time else None,
+                "exit_price": float(r.exit_price) if r.exit_price is not None else None,
+                "exit_reason": r.exit_reason,
+                "net_pnl": net,
+                "pnl_pct": round(net / invested * 100, 2) if net is not None and invested else None,
+                "balance_after": round(balance.get(r.agent_key, capital), 2),
+            }
+        )
+    out.reverse()
+    return out[:limit]
 
 
 def market_time(now: datetime) -> time:

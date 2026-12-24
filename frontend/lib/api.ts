@@ -7477,9 +7477,10 @@ export type MtsProLeaderboard = {
   ranking_note: string
 }
 export type MtsProTrade = {
-  agent: string; symbol: string; side: string; entry_time: string; entry: number; stop: number; target: number
-  quantity: number; status: string; exit_time: string | null; exit_price: number | null
-  exit_reason: string | null; net_pnl: number | null
+  agent: string; symbol: string; side: string; entry_date: string; entry_time: string
+  call_price: number; entry: number; stop: number; target: number; quantity: number; invested: number
+  status: string; exit_time: string | null; exit_price: number | null; exit_reason: string | null
+  net_pnl: number | null; pnl_pct: number | null; balance_after: number
 }
 // MTS PRO has its own route, /api/v1/mts-pro, so it gets its own helper (not the agentic-paper one).
 async function mtsProFetch<T>(token: string, path: string, init?: RequestInit): Promise<T> {

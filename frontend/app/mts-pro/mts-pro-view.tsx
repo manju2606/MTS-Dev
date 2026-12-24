@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import { SgltSection } from './sglt-section'
 import { useRouter } from 'next/navigation'
 import { NavBar } from '@/components/nav-bar'
 import {
@@ -244,6 +245,7 @@ export default function MtsProView() {
   const [snap, setSnap] = useState<MtsProSnapshot | null>(null)
   const [trades, setTrades] = useState<MtsProTrade[]>([])
   const [selected, setSelected] = useState<string | null>(null)
+  const [agentPick, setAgentPick] = useState<string | null>(null)
   const [err, setErr] = useState('')
 
   useEffect(() => {
@@ -266,7 +268,8 @@ export default function MtsProView() {
   const wl = useSortable(watchRows, 'change_pct')
   const lb = useSortable(snap?.agents ?? [], 'net_pnl')
   const op = useSortable(snap?.open_positions ?? [], 'symbol')
-  const rt = useSortable(trades, 'entry_time')
+  const shownTrades = agentPick ? trades.filter(t => t.agent === agentPick) : trades
+  const rt = useSortable(shownTrades, 'entry_time')
   const current = watch.find(w => w.symbol === (selected ?? watch[0]?.symbol)) ?? null
 
   return (
@@ -293,7 +296,12 @@ export default function MtsProView() {
                 </thead>
                 <tbody>
                   {lb.rows.map(a => (
-                    <tr key={a.key} className="border-t border-gray-100 dark:border-gray-800">
+                    <tr
+                      key={a.key}
+                      onClick={() => setAgentPick(agentPick === a.key ? null : a.key)}
+                      title="Click to show this agent's trades"
+                      className={`cursor-pointer border-t border-gray-100 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800 ${agentPick === a.key ? 'bg-blue-50 dark:bg-blue-950' : ''}`}
+                    >
                       <td className="p-1 font-medium">{a.name}</td>
                       <td className="p-1">{money(a.capital)}</td>
                       <td className={`p-1 ${a.net_pnl < 0 ? 'text-red-600' : 'text-emerald-600'}`}>{money(a.net_pnl)}</td>
@@ -369,10 +377,21 @@ export default function MtsProView() {
         {token && <BacktestDashboard token={token} horizon="intraday" />}
         {token && <BacktestDashboard token={token} horizon="daily" />}
 
+        {token && <SgltSection token={token} />}
+
         <section className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
-          <h2 className="text-sm font-semibold">Recent trades</h2>
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold">
+              {agentPick ? `Trades: ${snap?.agents.find(a => a.key === agentPick)?.name ?? agentPick}` : 'Recent trades (all agents)'}
+            </h2>
+            {agentPick && (
+              <button onClick={() => setAgentPick(null)} className="rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-100 dark:border-gray-700 dark:hover:bg-gray-800">
+                Show all agents
+              </button>
+            )}
+          </div>
           {trades.length === 0 ? (
-            <p className="mt-2 text-xs text-gray-500">No MTS PRO trades yet. The agents trade during market hours on fresh five-minute bars.</p>
+            <p className="mt-2 text-xs text-gray-500">{agentPick ? 'This agent has no trades yet.' : 'No MTS PRO trades yet. The agents trade during market hours on fresh five-minute bars.'}</p>
           ) : (
             <div className="mt-3 overflow-x-auto">
               <table className="w-full text-left text-xs">

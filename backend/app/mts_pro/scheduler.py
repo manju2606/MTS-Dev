@@ -7,7 +7,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy import text
 
 from app.infra.db.session import AsyncSessionLocal
-from app.mts_pro import runner
+from app.mts_pro import runner, sglt_runner
 
 LOCK_KEY = 7_226_001  # arbitrary, fixed, unique to MTS PRO
 _scheduler: AsyncIOScheduler | None = None
@@ -37,6 +37,16 @@ def start() -> bool:
         second=20,
         id="mts_pro_cycle",
         misfire_grace_time=120,
+    )
+    sched.add_job(
+        sglt_runner.run_daily,
+        "cron",
+        day_of_week="mon-fri",
+        hour=16,
+        minute=20,
+        second=0,
+        id="mts_pro_sglt_daily",
+        misfire_grace_time=900,
     )
     sched.start()
     _scheduler = sched

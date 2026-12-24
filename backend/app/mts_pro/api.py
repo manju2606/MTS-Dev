@@ -27,6 +27,14 @@ async def trades(_user: CurrentUser, limit: int = Query(100, ge=1, le=500)) -> l
         return await store.recent_trades(db, limit)
 
 
+@router.get("/sglt")
+async def sglt(_user: CurrentUser) -> dict:
+    """SGLT snapshot: current levels and the five-year daily backtest. Rebuilt after the close."""
+    from app.mts_pro import sglt_runner
+
+    return sglt_runner.current()
+
+
 @router.get("/snapshot")
 async def snapshot(_user: CurrentUser) -> dict:
     """Agents with their open positions, and the watchlist from the latest cycle."""

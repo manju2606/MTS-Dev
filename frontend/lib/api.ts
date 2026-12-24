@@ -7497,6 +7497,28 @@ async function mtsProFetch<T>(token: string, path: string, init?: RequestInit): 
 export const getMtsProLeaderboard = (t: string) => mtsProFetch<MtsProLeaderboard>(t, '/leaderboard')
 export const getMtsProTrades = (t: string) => mtsProFetch<MtsProTrade[]>(t, '/trades?limit=100')
 
+// SGLT (Stage-Gated Level Trading): paper-only snapshot, rebuilt after each close.
+export type SgltScan = {
+  symbol: string; as_of: string; reference: number; level1: number; level2: number
+  distance_to_level1_pct: number; trigger: string; entry_gate: string; score: number
+}
+export type SgltTrade = {
+  symbol: string; entry_date: string; exit_date: string; entry: number; exit: number
+  reason: string; partial_taken: boolean; days_held: number; score: number; return_pct: number
+}
+export type SgltSnapshot = {
+  status: string; note?: string; built_at?: string; index_as_of?: string; index_above_50d?: boolean
+  assumptions?: Record<string, number | string>
+  scan?: SgltScan[]
+  backtest?: {
+    summary: { trades: number; win_rate_pct: number | null; avg_return_pct: number | null
+      total_return_pct: number; profit_factor: number | null }
+    trades: SgltTrade[]
+  }
+  source?: string
+}
+export const getMtsProSglt = (t: string) => mtsProFetch<SgltSnapshot>(t, '/sglt')
+
 // MTS PRO snapshot: agents, open positions and the watchlist from the latest cycle.
 export type MtsProSnapshot = {
   agents: MtsProLeaderboard['agents']

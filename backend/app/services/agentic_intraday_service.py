@@ -132,9 +132,9 @@ def _target2(entry: Decimal, target: Decimal, side: str) -> Decimal:
 # Most symbols must fit in this budget; the job limit is 240 seconds and quotes need room after it.
 BULK_CHUNK_SIZE = 10
 # Caps on outside calls: the job limit is 240 s, and NSE and Yahoo were taking most of it.
-FETCH_BUDGET_SECONDS = 60.0
+FETCH_BUDGET_SECONDS = 40.0
 MOVERS_CALL_TIMEOUT_SECONDS = 12.0
-MOVERS_BUDGET_SECONDS = 20.0
+MOVERS_BUDGET_SECONDS = 12.0
 QUOTE_TIMEOUT_SECONDS = 15.0
 
 

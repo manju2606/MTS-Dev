@@ -312,7 +312,7 @@ _UNIVERSE_CACHE: dict[int, tuple[float, list[str]]] = {}
 UNIVERSE_TTL = 3600
 SCAN_CONCURRENCY = 4
 # Total time the NSE snapshot may take. Stocks not reached in time are left out of this scan.
-SNAPSHOT_BUDGET_SECONDS = 150.0
+SNAPSHOT_BUDGET_SECONDS = 90.0
 QUOTE_TIMEOUT_SECONDS = 15.0
 
 

@@ -581,7 +581,7 @@ async def _record_run(job_id: str, started: datetime, status: str, detail: str) 
 
 # A run that hangs (for example on an external call with no timeout) must not hold its job slot.
 # The scheduler runs one instance per job, so a hung run would silently skip every later slot.
-JOB_TIMEOUT_SECONDS = 240
+JOB_TIMEOUT_SECONDS = 300
 
 
 def _recorded(spec: dict):

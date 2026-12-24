@@ -400,7 +400,67 @@ def short_eligible(symbol: str) -> bool:
     return symbol.upper() in _FO_SYMBOLS
 
 
+MOVERS_CACHE_SECONDS = 300  # reuse a good NSE answer for five minutes instead of calling again
+MOVERS_STALE_SECONDS = 1800  # if NSE and the fallback both fail, use a last answer up to 30 min old
+_MOVERS_CACHE: dict = {"at": 0.0, "data": {}}
+
+
 async def _live_movers() -> dict[str, tuple[float, Decimal | None, int | None]]:
+    """Shortlist source: NSE movers, cached; falls back to the bhavcopy top-by-value list."""
+    now = time.monotonic()
+    cached = _MOVERS_CACHE["data"]
+    if cached and now - _MOVERS_CACHE["at"] < MOVERS_CACHE_SECONDS:
+        return dict(cached)
+
+    movers = await _live_movers_nse()
+    if movers:
+        _MOVERS_CACHE.update(at=now, data=movers)
+        return dict(movers)
+
+    fallback = await _bhavcopy_movers()
+    if fallback:
+        log.info("intraday.movers.fallback_bhavcopy", count=len(fallback))
+        _MOVERS_CACHE.update(at=now, data=fallback)
+        return dict(fallback)
+
+    if cached and now - _MOVERS_CACHE["at"] < MOVERS_STALE_SECONDS:
+        log.warning("intraday.movers.using_stale_cache", age_secs=round(now - _MOVERS_CACHE["at"]))
+        return dict(cached)
+    log.warning("intraday.movers.unavailable")
+    return {}
+
+
+async def _bhavcopy_movers() -> dict[str, tuple[float, Decimal | None, int | None]]:
+    """Fallback shortlist: the day's most-traded NSE equities, ranked by their % change."""
+    from app.infra.nse_mcp.client import bhavcopy_client
+
+    day = datetime.now(IST).date().isoformat()
+    try:
+        data = await asyncio.wait_for(
+            bhavcopy_client.call_tool(
+                "get_top_by_volume", {"date": day, "n": 50, "sortBy": "value"}
+            ),
+            timeout=MOVERS_CALL_TIMEOUT_SECONDS,
+        )
+    except Exception:
+        return {}
+    out: dict[str, tuple[float, Decimal | None, int | None]] = {}
+    for row in (data or {}).get("stocks") or []:
+        sym = str(row.get("symbol") or "").upper()
+        pct = row.get("pct_change")
+        if not sym or pct is None or row.get("series", "EQ") != "EQ":
+            continue
+        close = row.get("close")
+        volume = row.get("volume")
+        out[sym] = (
+            abs(float(pct)),
+            Decimal(str(close)) if close is not None else None,
+            int(volume) if volume is not None else None,
+        )
+    return out
+
+
+async def _live_movers_nse() -> dict[str, tuple[float, Decimal | None, int | None]]:
     """NIFTY 50 gainers and losers from NSE: symbol -> (size of move %, last price, volume).
 
     Both lists are requested together. Each call and the whole step have hard time limits; a slow

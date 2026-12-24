@@ -1,5 +1,13 @@
+import pytest
+
 from app.infra.nse_mcp import client as nse_client
 from app.services import agentic_intraday_service as intraday
+
+
+@pytest.fixture(autouse=True)
+def _reset_movers_cache():
+    intraday._MOVERS_CACHE.update(at=0.0, data={})
+    yield
 
 
 class _FakeNse:
@@ -24,6 +32,11 @@ async def test_shortlist_ranks_by_size_of_move_across_gainers_and_losers(monkeyp
 
 async def test_no_movers_gives_an_empty_shortlist_for_the_fallback(monkeypatch):
     monkeypatch.setattr(nse_client, "cmmkt_client", _FakeNse({}, {}), raising=False)
+
+    async def _no_fallback():
+        return {}
+
+    monkeypatch.setattr(intraday, "_bhavcopy_movers", _no_fallback)
     assert await intraday.live_shortlist() == []
 
 

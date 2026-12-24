@@ -19,6 +19,7 @@ from datetime import datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
+import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.services.agentic_paper.config import AgentConfig
@@ -27,6 +28,8 @@ from app.domain.services.intraday import signals as S
 from app.services import agentic_paper_scanner as scanner
 from app.services import agentic_paper_service as svc
 from app.services.agentic_paper_service import Candidate
+
+log = structlog.get_logger()
 
 IST = ZoneInfo("Asia/Kolkata")
 D = Decimal
@@ -169,13 +172,27 @@ async def intraday_entries(
         if remaining <= 1.0:
             break
         chunk = symbols[start : start + BULK_CHUNK_SIZE]
+        chunk_started = time.monotonic()
         try:
-            bulk.update(
-                await asyncio.wait_for(
-                    asyncio.to_thread(_fetch_many_sync, chunk), timeout=remaining
-                )
+            got = await asyncio.wait_for(
+                asyncio.to_thread(_fetch_many_sync, chunk), timeout=remaining
             )
-        except Exception:
+            bulk.update(got)
+            log.info(
+                "intraday.bulk.chunk",
+                symbols=chunk,
+                with_bars=sum(1 for v in got.values() if v),
+                secs=round(time.monotonic() - chunk_started, 2),
+            )
+        except Exception as exc:
+            log.warning(
+                "intraday.bulk.chunk_failed",
+                symbols=chunk,
+                error_type=type(exc).__name__,
+                error=str(exc)[:300],
+                secs=round(time.monotonic() - chunk_started, 2),
+                remaining_budget=round(remaining, 2),
+            )
             continue
     timings["bulk"] = round(time.monotonic() - t, 2)
     timings["bulk_symbols"] = float(sum(1 for v in bulk.values() if v))

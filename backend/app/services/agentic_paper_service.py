@@ -175,9 +175,13 @@ async def _realized_since(db: AsyncSession, p: PaperPortfolioORM, since: datetim
 
 
 async def _consecutive_losses(db: AsyncSession, p: PaperPortfolioORM) -> int:
+    """Losing trades in a row, counting only trades closed today: the streak resets each day."""
     rows = await db.execute(
         select(PaperTradeORM.net_pnl)
-        .where(PaperTradeORM.portfolio_id == p.id)
+        .where(
+            PaperTradeORM.portfolio_id == p.id,
+            PaperTradeORM.closed_at >= _today_start(),
+        )
         .order_by(PaperTradeORM.closed_at.desc())
         .limit(10)
     )

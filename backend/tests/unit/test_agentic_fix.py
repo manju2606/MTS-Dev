@@ -11,3 +11,9 @@ def test_code_hash_depends_on_action_and_code():
     assert fix._hash("RESCAN", "123456") != fix._hash("PAUSE", "123456")
     assert fix._hash("RESCAN", "123456") != fix._hash("RESCAN", "123457")
     assert fix._hash("RESCAN", "123456") == fix._hash("RESCAN", "123456")
+
+
+def test_reply_parser_accepts_markdown_bold_from_mail_clients():
+    body = "*FIX RESCAN 123456*\n> quoted FIX PAUSE 111111 in a quote\n*FIX PAUSE 654321*"
+    found = [(m.group(1).upper(), m.group(2)) for m in fix.REPLY_RE.finditer(body)]
+    assert found == [("RESCAN", "123456"), ("PAUSE", "654321")]

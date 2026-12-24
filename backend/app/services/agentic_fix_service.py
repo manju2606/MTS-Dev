@@ -40,7 +40,7 @@ ACTIONS = ("RESCAN", "PAUSE")
 CODE_TTL = timedelta(hours=2)
 IMAP_HOST = "imap.hostinger.com"
 IMAP_PORT = 993
-REPLY_RE = re.compile(r"^\s*FIX\s+(RESCAN|PAUSE)\s+(\d{6})\b", re.IGNORECASE | re.MULTILINE)
+REPLY_RE = re.compile(r"^[\s*_>`]*FIX\s+(RESCAN|PAUSE)\s+(\d{6})\b", re.IGNORECASE | re.MULTILINE)
 
 
 def _now() -> datetime:

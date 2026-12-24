@@ -207,7 +207,14 @@ def _reply_block(codes: dict[str, str] | None) -> str:
 
 
 def _describe(action: str) -> str:
-    return {"RESCAN": "run the scanner now", "PAUSE": "pause the engine"}.get(action, action)
+    return {
+        "RESCAN": "run the scanner now",
+        "PAUSE": "pause the engine",
+        "RECHECK": "run the readiness check now",
+        "REFRESH_DATA": "refresh the movers and universe lists",
+        "SUMMARY_NOW": "write the market summary now",
+        "SWEEPS_NOW": "run the multi-timeframe and early-opportunity sweeps now",
+    }.get(action, action)
 
 
 async def _notify(db: AsyncSession, result: dict[str, Any], failing: list[dict[str, Any]]) -> None:

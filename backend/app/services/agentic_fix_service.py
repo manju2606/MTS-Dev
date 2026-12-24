@@ -36,11 +36,14 @@ from app.services import agentic_paper_service as svc
 log = structlog.get_logger()
 IST = ZoneInfo("Asia/Kolkata")
 APPROVED_SENDER = "manju2606@gmail.com"
-ACTIONS = ("RESCAN", "PAUSE")
+ACTIONS = ("RESCAN", "PAUSE", "RECHECK", "REFRESH_DATA", "SUMMARY_NOW", "SWEEPS_NOW")
 CODE_TTL = timedelta(hours=2)
 IMAP_HOST = "imap.hostinger.com"
 IMAP_PORT = 993
-REPLY_RE = re.compile(r"^[\s*_>`]*FIX\s+(RESCAN|PAUSE)\s+(\d{6})\b", re.IGNORECASE | re.MULTILINE)
+REPLY_RE = re.compile(
+    r"^[\s*_>`]*FIX\s+(RESCAN|PAUSE|RECHECK|REFRESH_DATA|SUMMARY_NOW|SWEEPS_NOW)\s+(\d{6})\b",
+    re.IGNORECASE | re.MULTILINE,
+)
 
 
 def _now() -> datetime:
@@ -102,9 +105,39 @@ async def _execute(db: AsyncSession, action: str) -> str:
 
         await sched.job_scan_cycle()
         return "scanner run finished"
-    p = await svc.get_or_create_portfolio(db)
-    await svc.set_control(db, p, "pause")
-    return "engine paused"
+    if action == "PAUSE":
+        p = await svc.get_or_create_portfolio(db)
+        await svc.set_control(db, p, "pause")
+        return "engine paused"
+    if action == "RECHECK":
+        from app.services import agentic_readiness_service as ready
+
+        result = await ready.record(db)
+        return f"readiness check: {result['status'].lower()}"
+    if action == "REFRESH_DATA":
+        from app.services import agentic_intraday_service as intraday
+        from app.services import agentic_paper_scanner as scanner
+
+        intraday._MOVERS_CACHE.update(at=0.0, data={})
+        scanner._UNIVERSE_CACHE.clear()
+        universe = await scanner.default_universe(50)
+        return f"movers cache cleared; universe refreshed ({len(universe)} stocks)"
+    if action == "SUMMARY_NOW":
+        from app.services import agentic_market_summary_service as summary
+
+        result = await summary.record(db)
+        return f"summary written: {result['headline']}"
+    if action == "SWEEPS_NOW":
+        from app.services import agentic_early_sweep_service as early
+        from app.services import agentic_mtf_sweep_service as mtf_sweep
+
+        mtf_out = await mtf_sweep.record(db)
+        early_out = await early.record(db)
+        return (
+            f"multi-timeframe scored {mtf_out['scored']}; "
+            f"early bullish {early_out['bullish_count']}, bearish {early_out['bearish_count']}"
+        )
+    raise ValueError(f"unknown fix action {action!r}")
 
 
 def _read_replies_sync() -> list[tuple[str, str, str]]:
@@ -153,7 +186,14 @@ async def poll(db: AsyncSession) -> dict[str, int]:
     done = rejected = 0
     for _, action, code in replies:
         if await _redeem(db, action, code):
-            outcome = await _execute(db, action)
+            try:
+                outcome = await _execute(db, action)
+            except Exception as exc:
+                # One failing action must not undo the others or leave the code unused.
+                await svc.log_activity(
+                    db, "fix", "FIX_FAILED", None, {"action": action, "error": type(exc).__name__}
+                )
+                continue
             await svc.log_activity(
                 db, "fix", "FIX_EXECUTED", None, {"action": action, "outcome": outcome}
             )

@@ -110,6 +110,7 @@ const NAV_GROUPS: NavGroup[] = [
     icon:  'zap',
     roles: ['trader', 'admin'],
     items: [
+      { href: '/sglt',       label: 'SGLT',             icon: 'layers',     desc: 'Stage-Gated Level Trading · gates, agents, strategies, picks, levels, watchlist, history & backtests' },
       { href: '/watchlists', label: 'Watchlists',       icon: 'list',       desc: 'Track stocks with live quotes' },
       { href: '/dsws',       label: 'DSWS',             icon: 'list',       desc: 'Daily Discovery Watchlist Summary · Strong Buy/Buy/Sell/Strong Sell tracked intraday' },
       { href: '/tradingview', label: 'TradingView',     icon: 'trendingUp', desc: 'Candlestick chart, volume, RSI/MACD/SMA/Bollinger + AI signal' },

@@ -292,12 +292,9 @@ export function SgltView() {
     return () => clearInterval(id)
   }, [router, load])
 
-  // Default backtest selections once data arrives.
-  useEffect(() => {
-    if (!data) return
-    if (!btStrategy && data.strategies.length > 0) setBtStrategy(data.strategies[0].id)
-    if (!btSymbol && data.picks.length > 0) setBtSymbol(data.picks[0].symbol)
-  }, [data, btStrategy, btSymbol])
+  // Backtest selections fall back to the first strategy / top pick until the user chooses.
+  const activeStrategy = btStrategy || data?.strategies[0]?.id || ''
+  const activeSymbol = btSymbol || data?.picks[0]?.symbol || ''
 
   async function addSymbol(e: React.FormEvent) {
     e.preventDefault()
@@ -321,15 +318,15 @@ export function SgltView() {
   }
 
   async function runBacktest() {
-    if (!btStrategy || !btSymbol.trim()) return
+    if (!activeStrategy || !activeSymbol.trim()) return
     setBtRunning(true)
     setBtError(null)
     setBtResult(null)
     // Backtests use Yahoo-style tickers; add .NS for bare NSE symbols.
-    const sym = btSymbol.trim().toUpperCase()
+    const sym = activeSymbol.trim().toUpperCase()
     const ticker = sym.includes('.') ? sym : `${sym}.NS`
     try {
-      setBtResult(await backtestStrategy(tokenRef.current, btStrategy, ticker, btPeriod))
+      setBtResult(await backtestStrategy(tokenRef.current, activeStrategy, ticker, btPeriod))
     } catch (err) {
       setBtError(err instanceof Error ? err.message : 'Backtest failed')
     } finally {
@@ -569,11 +566,11 @@ export function SgltView() {
               ) : (
                 <>
                   <div className="grid gap-2 sm:grid-cols-4">
-                    <select value={btStrategy} onChange={e => setBtStrategy(e.target.value)}
+                    <select value={activeStrategy} onChange={e => setBtStrategy(e.target.value)}
                       className="rounded-lg border border-zinc-300 bg-white px-2 py-2 text-xs dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 sm:col-span-2">
                       {data.strategies.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                     </select>
-                    <input value={btSymbol} onChange={e => setBtSymbol(e.target.value)} placeholder="Symbol e.g. RELIANCE"
+                    <input value={activeSymbol} onChange={e => setBtSymbol(e.target.value)} placeholder="Symbol e.g. RELIANCE"
                       className="rounded-lg border border-zinc-300 bg-white px-2 py-2 text-xs dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100" />
                     <div className="flex gap-2">
                       <select value={btPeriod} onChange={e => setBtPeriod(e.target.value as '1y' | '2y' | '3y')}
@@ -582,7 +579,7 @@ export function SgltView() {
                         <option value="2y">2 years</option>
                         <option value="3y">3 years</option>
                       </select>
-                      <button onClick={runBacktest} disabled={btRunning || !btStrategy || !btSymbol.trim()}
+                      <button onClick={runBacktest} disabled={btRunning || !activeStrategy || !activeSymbol.trim()}
                         className="flex-1 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50">
                         {btRunning ? 'Running…' : 'Run'}
                       </button>

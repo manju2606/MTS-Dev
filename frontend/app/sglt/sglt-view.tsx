@@ -10,15 +10,16 @@ import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { NavBar } from '@/components/nav-bar'
 import {
-  getMe, getTopPicks, getDiscoveryStatus, listTrades, getPortfolio, getWatchlist, addToWatchlist,
-  removeFromWatchlist, listStrategies, backtestStrategy, getStrategyDashboard, getStrategyDashboardLevels,
+  getMe, getTopPicks, getDiscoveryStatus, listTrades, getPortfolio, listWatchlists, createWatchlist,
+  addItemToWatchlist, listStrategies, backtestStrategy, getStrategyDashboard, getStrategyDashboardLevels,
   getMarketOverview, getSotDToday, getGoldenEggToday, getGoldenStockLatest, getBTSTLatest, getKotegawaLatest,
 } from '@/lib/api'
 import type {
-  User, StockScore, DiscoveryStatus, Trade, PortfolioData, WatchlistItem, Strategy,
+  User, StockScore, DiscoveryStatus, Trade, PortfolioData, Strategy,
   StrategyBacktestResult, StrategyDashboardRow, StrategyDashboardLevelsRow, MarketOverviewData,
 } from '@/lib/api'
 import { readPageCache, writePageCache } from '@/lib/page-cache'
+import { SgltWatchlist } from './sglt-watchlist'
 
 // ── Stage-gate thresholds (tune here) ─────────────────────────────────────────
 // Gate 1 Market   : Nifty 50 day change >= minNiftyChg AND India VIX < maxVix
@@ -41,7 +42,6 @@ type SgltData = {
   discovery: DiscoveryStatus | null
   trades: Trade[]
   portfolio: PortfolioData | null
-  watchlist: WatchlistItem[]
   strategies: Strategy[]
   mcxAgents: StrategyDashboardRow[]
   levels: StrategyDashboardLevelsRow[]
@@ -205,8 +205,9 @@ export function SgltView({ embedded = false }: { embedded?: boolean } = {}) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [sigFilter, setSigFilter] = useState<'ALL' | 'BUY'>('ALL')
-  const [newSymbol, setNewSymbol] = useState('')
-  const [watchErr, setWatchErr] = useState<string | null>(null)
+  const [wlId, setWlId] = useState('')
+  const [wlVersion, setWlVersion] = useState(0)
+  const [token, setToken] = useState('')
 
   // Backtest state
   const [btStrategy, setBtStrategy] = useState('')
@@ -218,13 +219,13 @@ export function SgltView({ embedded = false }: { embedded?: boolean } = {}) {
 
   const load = useCallback(async (token: string) => {
     setLoading(true)
-    const [user, picks, discovery, trades, portfolio, watchlist, strategies, dash, levels, sotd, ge, gs, btst, kot] = await Promise.all([
+    const [user, picks, discovery, trades, portfolio, wls, strategies, dash, levels, sotd, ge, gs, btst, kot] = await Promise.all([
       getMe(token).catch(() => null),
       getTopPicks(token, 15, undefined, 0).catch(() => [] as StockScore[]),
       getDiscoveryStatus(token).catch(() => null),
       listTrades(token).catch(() => [] as Trade[]),
       getPortfolio(token).catch(() => null),
-      getWatchlist(token).catch(() => [] as WatchlistItem[]),
+      listWatchlists(token).catch(() => null),
       listStrategies(token).catch(() => [] as Strategy[]),
       getStrategyDashboard(token).catch(() => null),
       getStrategyDashboardLevels(token).catch(() => null),
@@ -235,13 +236,18 @@ export function SgltView({ embedded = false }: { embedded?: boolean } = {}) {
       getKotegawaLatest(token).catch(() => null),
     ])
 
+    // Watchlist: use the first existing list, or create one named SGLT on first use.
+    if (wls) {
+      const id = wls[0]?.id ?? (await createWatchlist(token, 'SGLT').then(w => w.id).catch(() => ''))
+      if (id) setWlId(id)
+    }
+
     const next: SgltData = {
       user,
       picks,
       discovery,
       trades,
       portfolio,
-      watchlist,
       strategies,
       mcxAgents: dash?.ranked ?? [],
       levels: levels?.rows ?? [],
@@ -271,17 +277,11 @@ export function SgltView({ embedded = false }: { embedded?: boolean } = {}) {
     setLoading(false)
   }, [])
 
-  const refreshWatchlist = useCallback(async () => {
-    try {
-      const wl = await getWatchlist(tokenRef.current)
-      setData(prev => (prev ? { ...prev, watchlist: wl } : prev))
-    } catch { /* keep current list */ }
-  }, [])
-
   useEffect(() => {
     const t = localStorage.getItem('mts_token')
     if (!t) { router.replace('/login'); return }
     tokenRef.current = t
+    setToken(t)
 
     // Show last-known data instantly, then refresh.
     const cached = readPageCache<SgltData>(CACHE_KEY)
@@ -295,27 +295,6 @@ export function SgltView({ embedded = false }: { embedded?: boolean } = {}) {
   // Backtest selections fall back to the first strategy / top pick until the user chooses.
   const activeStrategy = btStrategy || data?.strategies[0]?.id || ''
   const activeSymbol = btSymbol || data?.picks[0]?.symbol || ''
-
-  async function addSymbol(e: React.FormEvent) {
-    e.preventDefault()
-    const sym = newSymbol.trim().toUpperCase()
-    if (!sym) return
-    setWatchErr(null)
-    try {
-      await addToWatchlist(tokenRef.current, sym)
-      setNewSymbol('')
-      await refreshWatchlist()
-    } catch (err) {
-      setWatchErr(err instanceof Error ? err.message : 'Could not add symbol')
-    }
-  }
-
-  async function dropSymbol(sym: string) {
-    try {
-      await removeFromWatchlist(tokenRef.current, sym)
-      await refreshWatchlist()
-    } catch { /* ignore; list refresh will show state */ }
-  }
 
   async function runBacktest() {
     if (!activeStrategy || !activeSymbol.trim()) return
@@ -465,7 +444,7 @@ export function SgltView({ embedded = false }: { embedded?: boolean } = {}) {
                                 className="mr-2 text-indigo-500 hover:text-indigo-700">Trade</Link>
                               <button
                                 onClick={async () => {
-                                  try { await addToWatchlist(tokenRef.current, p.symbol); await refreshWatchlist() } catch { /* already listed */ }
+                                  try { await addItemToWatchlist(tokenRef.current, wlId, p.symbol); setWlVersion(v => v + 1) } catch { /* already listed */ }
                                 }}
                                 className="text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200">+ Watch</button>
                             </td>
@@ -701,30 +680,20 @@ export function SgltView({ embedded = false }: { embedded?: boolean } = {}) {
               )}
             </Section>
 
-            {/* Watchlist */}
-            <Section title="Watchlist" right={<span className="text-[11px] text-zinc-400">{data?.watchlist.length ?? 0} symbols</span>}>
-              <form onSubmit={addSymbol} className="mb-3 flex gap-2">
-                <input value={newSymbol} onChange={e => setNewSymbol(e.target.value)} placeholder="Add symbol"
-                  className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-xs dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100" />
-                <button type="submit" className="rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-white dark:bg-zinc-100 dark:text-zinc-900">Add</button>
-              </form>
-              {watchErr && <p className="mb-2 text-xs text-red-500">{watchErr}</p>}
-              {!data || data.watchlist.length === 0 ? (
-                <Empty>{loading ? 'Loading…' : 'Watchlist is empty.'}</Empty>
-              ) : (
-                <ul className="max-h-72 space-y-1 overflow-y-auto">
-                  {data.watchlist.map(w => (
-                    <li key={w.id} className="flex items-center justify-between rounded-md px-2 py-1.5 hover:bg-zinc-50 dark:hover:bg-zinc-800/60">
-                      <Link href={`/trade?symbol=${encodeURIComponent(w.symbol)}`} className="text-xs font-semibold text-zinc-900 hover:text-indigo-600 dark:text-zinc-50">
-                        {w.symbol}
-                      </Link>
-                      <button onClick={() => dropSymbol(w.symbol)} className="text-[11px] text-zinc-400 hover:text-red-500">Remove</button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Section>
           </div>
+        </div>
+
+        {/* Watchlist: full width, live quotes and AI scores */}
+        <div className="mt-4">
+          {wlId && token && (
+            <SgltWatchlist
+              token={token}
+              wlId={wlId}
+              version={wlVersion}
+              picks={data?.picks ?? []}
+              onChanged={() => setWlVersion(v => v + 1)}
+            />
+          )}
         </div>
 
         <p className="mt-6 text-center text-[11px] text-zinc-400">Built daily after the close.</p>

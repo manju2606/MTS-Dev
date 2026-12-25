@@ -197,7 +197,7 @@ function EquityChart({ points }: { points: { date: string; value: number }[] }) 
 
 // ── Main view ─────────────────────────────────────────────────────────────────
 
-export function SgltView() {
+export function SgltView({ embedded = false }: { embedded?: boolean } = {}) {
   const router = useRouter()
   const tokenRef = useRef('')
 
@@ -360,9 +360,9 @@ export function SgltView() {
   const summary = data?.portfolio?.summary ?? null
 
   return (
-    <div className="min-h-screen bg-zinc-50 dark:bg-zinc-950">
-      <NavBar active="SGLT" />
-      <main className="mx-auto max-w-7xl px-4 py-6">
+    <div className={embedded ? '' : 'min-h-screen bg-zinc-50 dark:bg-zinc-950'}>
+      {!embedded && <NavBar active="SGLT" />}
+      <main className={embedded ? '' : 'mx-auto max-w-7xl px-4 py-6'}>
 
         {/* Header */}
         <div className="mb-4 flex flex-wrap items-end justify-between gap-3">

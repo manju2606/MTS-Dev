@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { SgltSection } from './sglt-section'
+import { SgltView } from '../sglt/sglt-view'
 import { useRouter } from 'next/navigation'
 import { NavBar } from '@/components/nav-bar'
 import {
@@ -295,7 +295,7 @@ export default function MtsProView() {
             </button>
           ))}
         </div>
-        {mtsTab === 'sglt' && token && <SgltSection token={token} />}
+        {mtsTab === 'sglt' && token && <SgltView embedded />}
         {mtsTab === 'agents' && (<>
         <header>
           <h1 className="text-lg font-semibold">MTS PRO</h1>

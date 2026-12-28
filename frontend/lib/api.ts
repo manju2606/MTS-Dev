@@ -350,9 +350,24 @@ export async function deleteWatchlist(token: string, id: string): Promise<void> 
   }
 }
 
+export type WatchlistPosition = {
+  status: 'OPEN' | 'CLOSED'
+  quantity: number
+  avg_price: number
+  ltp: number | null
+  invested: number
+  unrealized_pnl: number | null
+  realized_pnl: number
+  total_pnl: number
+  total_pnl_pct: number | null
+  opened_at: string | null
+}
+
 export type WatchlistQuote = {
   symbol: string
   display_symbol: string
+  // Trade position from filled live orders; null when the stock was never traded.
+  position?: WatchlistPosition | null
   company_name: string
   exchange: string
   sector: string
@@ -3758,7 +3773,7 @@ export async function getBrokerPositions(token: string): Promise<BrokerPosition[
 
 export async function placeLiveOrder(token: string, body: {
   symbol: string; signal: string; quantity: number; order_type: string;
-  price?: number; stop_loss?: number; target?: number;
+  price?: number; stop_loss?: number; target?: number; override_reason?: string;
 }): Promise<LiveOrder> {
   const res = await fetch(`${BASE}/api/v1/live/orders`, {
     method: 'POST', headers: { ...authHeaders(token), 'Content-Type': 'application/json' },

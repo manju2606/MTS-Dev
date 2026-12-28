@@ -43,6 +43,9 @@ class OrderRepository:
             "fill_price": order.fill_price,
             "fill_time": order.fill_time,
             "created_at": order.created_at,
+            "stop_loss": order.stop_loss,
+            "target": order.target,
+            "override_reason": order.override_reason,
         }
         try:
             await self._col.replace_one({"_id": str(order.id)}, doc, upsert=True)
@@ -90,4 +93,7 @@ def _doc_to_order(doc: dict) -> LiveOrder:
         fill_price=doc.get("fill_price"),
         fill_time=doc.get("fill_time"),
         created_at=doc.get("created_at", datetime.utcnow()),
+        stop_loss=doc.get("stop_loss"),
+        target=doc.get("target"),
+        override_reason=doc.get("override_reason"),
     )

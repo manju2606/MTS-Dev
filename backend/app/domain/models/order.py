@@ -19,3 +19,7 @@ class LiveOrder:
     fill_price: float | None = None
     fill_time: datetime | None = None
     created_at: datetime = field(default_factory=datetime.utcnow)
+    stop_loss: float | None = None
+    target: float | None = None
+    # Set when the AI-signal gate was overridden; the reason is kept for the audit trail.
+    override_reason: str | None = None

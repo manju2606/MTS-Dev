@@ -317,7 +317,7 @@ export default function AgenticPaperView() {
   }
 
   // Live LTP for symbols shown on this page; refreshed every minute.
-  const tableSymbols = [...new Set([...predictions.map(p => p.symbol), ...positions.map(p => p.symbol)])].slice(0, 100).join(',')
+  const tableSymbols = [...new Set([...predictions.map(p => p.symbol), ...positions.map(p => p.symbol), ...orders.map(o => o.symbol)])].slice(0, 100).join(',')
   useEffect(() => {
     if (!token || !tableSymbols) return
     const fetchLtp = () => getResearchLtp(token, tableSymbols.split(',')).then(r => setLtp(r.prices)).catch(() => undefined)
@@ -497,9 +497,10 @@ export default function AgenticPaperView() {
             )}
 
             {tab === 'orders' && (
-              <Table head={['Time', 'Symbol', 'Side', 'Type', 'Status', 'Req. qty', 'Filled', 'Price', 'Fees', 'Reason']}
+              <Table head={['Time', 'Symbol', 'Side', 'Type', 'Status', 'Req. qty', 'Filled', 'Price', 'LTP', 'Fees', 'Reason']}
                 rows={orders.map(o => [new Date(o.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }), o.symbol, o.side, o.order_type,
                   o.status, o.requested_quantity, o.filled_quantity, money(o.executed_price ?? o.requested_price),
+                  ltp[o.symbol] ? <span key="l" className="font-mono">{money(ltp[o.symbol].ltp)} <span className={`text-[10px] ${signed(ltp[o.symbol].pct_change)}`}>{pctText(ltp[o.symbol].pct_change)}</span></span> : '—',
                   money(o.fees), o.reason ?? '—'])} />
             )}
 

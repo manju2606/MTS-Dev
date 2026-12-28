@@ -110,6 +110,7 @@ const NAV_GROUPS: NavGroup[] = [
     icon:  'zap',
     roles: ['trader', 'admin'],
     items: [
+      { href: '/sglt',       label: 'SGLT',             icon: 'layers',     desc: 'Stage-Gated Level Trading · gates, agents, strategies, picks, levels, watchlist, history & backtests' },
       { href: '/watchlists', label: 'Watchlists',       icon: 'list',       desc: 'Track stocks with live quotes' },
       { href: '/dsws',       label: 'DSWS',             icon: 'list',       desc: 'Daily Discovery Watchlist Summary · Strong Buy/Buy/Sell/Strong Sell tracked intraday' },
       { href: '/tradingview', label: 'TradingView',     icon: 'trendingUp', desc: 'Candlestick chart, volume, RSI/MACD/SMA/Bollinger + AI signal' },
@@ -162,9 +163,10 @@ const NAV_GROUPS: NavGroup[] = [
     icon:  'briefcase',
     roles: ['viewer', 'trader', 'admin'],
     items: [
+      { href: '/mts-pro', label: 'MTS PRO', icon: 'sparkles', desc: 'AI multi-strategy agent competition: six intraday strategy agents, paper portfolios, backtests and a research director' },
       { href: '/agentic-paper',      label: 'Agentic Paper Trading', icon: 'sparkles',  desc: 'Autonomous AI paper trading · scanner, predictions, risk agent, ledger (simulated only)' },
-      { href: '/agentic-candidates', label: 'Candidates & Research', icon: 'activity', desc: 'Scores, levels, price forecasts (next session, week, month) and paper target tracker' },
-      { href: '/agentic-insights', label: 'Insights', icon: 'activity', desc: 'Missed opportunities, decision quality, capital allocation and the optimizer (switch suggestions on or off)' },
+      { href: '/watchlists',         label: 'Watchlists',            icon: 'list',      desc: 'Track stocks with live quotes · trade position, buy price and P&L per stock' },
+      { href: '/live',               label: 'Live Orders',           icon: 'zap',       desc: 'Simulated orders · AI-signal gate, stop loss and target required' },
       { href: '/portfolio',           label: 'Paper Trading',        icon: 'clipboard',  desc: 'P&L and analysis of paper trades' },
       { href: '/portfolio/assistant', label: 'Portfolio Assistant',  icon: 'sparkles',   desc: 'Track real holdings · AI analysis · chat' },
       { href: '/portfolio/strategy-lab', label: 'AI Strategy Lab',   icon: 'cpu',        desc: 'Auto-generate, backtest & rank hundreds of strategies' },
@@ -386,6 +388,7 @@ export function NavBar({ active }: { active: string }) {
 
   function signOut() {
     localStorage.removeItem('mts_token')
+    localStorage.removeItem('mts_refresh')
     router.replace('/login')
   }
 

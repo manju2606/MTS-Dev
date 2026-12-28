@@ -27,7 +27,8 @@ class OrderRepository:
     def _col(self) -> motor.motor_asyncio.AsyncIOMotorCollection:  # type: ignore[type-arg]
         return _get_db()["live_orders"]
 
-    async def save(self, order: LiveOrder) -> None:
+    async def save(self, order: LiveOrder, *, required: bool = False) -> None:
+        """Upsert the order. With required=True a failed write raises, so the caller can stop."""
         doc = {
             "_id": str(order.id),
             "user_id": str(order.user_id),
@@ -43,11 +44,16 @@ class OrderRepository:
             "fill_price": order.fill_price,
             "fill_time": order.fill_time,
             "created_at": order.created_at,
+            "stop_loss": order.stop_loss,
+            "target": order.target,
+            "override_reason": order.override_reason,
         }
         try:
             await self._col.replace_one({"_id": str(order.id)}, doc, upsert=True)
         except Exception as exc:
             log.error("order_repo.save.failed", order_id=str(order.id), error=str(exc))
+            if required:
+                raise
 
     async def list_by_user(self, user_id: str, limit: int = 200) -> list[LiveOrder]:
         try:
@@ -90,4 +96,7 @@ def _doc_to_order(doc: dict) -> LiveOrder:
         fill_price=doc.get("fill_price"),
         fill_time=doc.get("fill_time"),
         created_at=doc.get("created_at", datetime.utcnow()),
+        stop_loss=doc.get("stop_loss"),
+        target=doc.get("target"),
+        override_reason=doc.get("override_reason"),
     )

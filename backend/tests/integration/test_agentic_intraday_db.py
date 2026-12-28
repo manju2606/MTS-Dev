@@ -19,12 +19,24 @@ URL = os.getenv(
     "TEST_DATABASE_URL", "postgresql+asyncpg://mts:mts_password@127.0.0.1:5435/mts_test"
 )
 engine = create_async_engine(URL)
+
+
+@pytest.fixture(autouse=True)
+def _no_bulk_download(monkeypatch):
+    """Tests stub the per-stock fetch; the bulk download must not reach the network."""
+    monkeypatch.setattr(intraday, "_fetch_many_sync", lambda symbols: {})
+
+
 Session = async_sessionmaker(engine, expire_on_commit=False)
 
 
 def _breakout_bars() -> list[S.Bar]:
-    bars = [S.Bar(100, 100.4, 99.6, 100, 1000) for _ in range(20)]
-    bars.append(S.Bar(100, 101, 99.9, 105, 1000))
+    """Choppy base with pullbacks (so RSI is realistic), then a 1% breakout on heavy volume."""
+    bars = []
+    for i in range(30):
+        p = 100.0 + (0.1 if i % 2 else -0.1)
+        bars.append(S.Bar(p, p + 0.4, p - 0.4, p, 1000))
+    bars.append(S.Bar(100.2, 101.2, 100.1, 101.0, 3000))
     return bars
 
 
@@ -61,7 +73,7 @@ async def test_breakout_becomes_a_paper_intraday_entry_once_per_day(monkeypatch)
         return _breakout_bars()
 
     async def quote(_sym):
-        return _quote("105")
+        return _quote("101")
 
     monkeypatch.setattr(intraday, "fetch_bars", bars)
     monkeypatch.setattr(scanner, "nse_quote", quote)
@@ -151,3 +163,35 @@ async def test_missing_quote_places_nothing(monkeypatch):
         out = await intraday.intraday_entries(db, p, ["CCC"])
         await db.commit()
     assert out == []
+
+
+async def test_an_exhausted_fetch_budget_skips_symbols_and_places_nothing(monkeypatch):
+    await _reset()
+
+    async def bars(_sym):
+        return _breakout_bars()
+
+    monkeypatch.setattr(intraday, "fetch_bars", bars)
+    monkeypatch.setattr(intraday, "FETCH_BUDGET_SECONDS", -1.0)
+    timings: dict[str, float] = {}
+    async with Session() as db:
+        p = await svc.get_or_create_portfolio(db)
+        out = await intraday.intraday_entries(db, p, ["DDD", "EEE"], timings=timings)
+        await db.commit()
+    assert out == []
+    assert "fetch" in timings and "evaluate" in timings
+    async with Session() as db:
+        orders = (await db.execute(select(PaperOrderORM))).scalars().all()
+        skipped = (
+            (
+                await db.execute(
+                    select(AgentActivityLogORM).where(
+                        AgentActivityLogORM.action == "BARS_UNAVAILABLE"
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert orders == []
+    assert len(skipped) == 2

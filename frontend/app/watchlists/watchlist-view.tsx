@@ -10,7 +10,7 @@ import {
   getWatchlistItems, addItemToWatchlist, removeItemFromWatchlist,
   searchStocks, getWatchlistQuotes,
 } from '@/lib/api'
-import type { Watchlist, WatchlistItem, StockSearchResult, WatchlistQuote } from '@/lib/api'
+import type { Watchlist, WatchlistItem, StockSearchResult, WatchlistQuote, WatchlistPosition } from '@/lib/api'
 
 function fmt(n: number) {
   return n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -24,6 +24,43 @@ function fmtVol(n: number) {
 
 function fmtINR(n: number) {
   return `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+
+// Status, qty, buy price and P&L for a stock that was traded from the Live page.
+function PositionCells({ p }: { p: WatchlistPosition | null | undefined }) {
+  const base = 'px-3 py-2 text-right font-mono whitespace-nowrap'
+  if (!p) {
+    return (
+      <>
+        <td className="px-3 py-2 whitespace-nowrap text-zinc-300 dark:text-zinc-600">—</td>
+        <td className={`${base} text-zinc-300 dark:text-zinc-600`}>—</td>
+        <td className={`${base} text-zinc-300 dark:text-zinc-600`}>—</td>
+        <td className={`${base} text-zinc-300 dark:text-zinc-600`}>—</td>
+        <td className={`border-r border-zinc-100 dark:border-zinc-800 ${base} text-zinc-300 dark:text-zinc-600`}>—</td>
+      </>
+    )
+  }
+  const pnlCls = p.total_pnl >= 0 ? 'text-emerald-600' : 'text-red-500'
+  const open = p.status === 'OPEN'
+  return (
+    <>
+      <td className="px-3 py-2 whitespace-nowrap">
+        <span className={`rounded px-1.5 py-0.5 text-[9px] font-semibold ${
+          open
+            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+            : 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400'
+        }`}>{p.status}</span>
+      </td>
+      <td className={`${base} text-zinc-600 dark:text-zinc-300`}>{open ? p.quantity : '—'}</td>
+      <td className={`${base} text-zinc-600 dark:text-zinc-300`}>{open ? fmtINR(p.avg_price) : '—'}</td>
+      <td className={`${base} font-semibold ${pnlCls}`}>
+        {p.total_pnl >= 0 ? '+' : ''}{fmt(p.total_pnl)}
+      </td>
+      <td className={`border-r border-zinc-100 dark:border-zinc-800 ${base} font-semibold ${pnlCls}`}>
+        {p.total_pnl_pct == null ? '—' : `${p.total_pnl_pct >= 0 ? '+' : ''}${p.total_pnl_pct.toFixed(2)}%`}
+      </td>
+    </>
+  )
 }
 
 const TREND_CLS: Record<string, string> = {
@@ -322,6 +359,7 @@ function WatchlistsPanel({ token }: { token: string }) {
                       <th colSpan={4} className="border-b border-r border-zinc-200 px-3 py-1 text-left text-[9px] font-bold uppercase tracking-widest text-amber-500">52-Week Range</th>
                       <th colSpan={4} className="border-b border-r border-zinc-200 px-3 py-1 text-left text-[9px] font-bold uppercase tracking-widest text-emerald-600">Trend Analysis</th>
                       <th colSpan={4} className="border-b border-r border-zinc-200 px-3 py-1 text-left text-[9px] font-bold uppercase tracking-widest text-rose-500">Technical Indicators</th>
+                      <th colSpan={5} className="border-b border-r border-zinc-200 px-3 py-1 text-left text-[9px] font-bold uppercase tracking-widest text-sky-600">Position</th>
                       <th className="border-b border-zinc-200 px-3 py-1 text-[9px] font-bold uppercase tracking-widest text-zinc-400">Actions</th>
                     </tr>
                     <tr className="bg-zinc-50 dark:bg-zinc-900">
@@ -355,6 +393,11 @@ function WatchlistsPanel({ token }: { token: string }) {
                       <th className="border-b border-zinc-200 px-3 py-2 text-right font-bold text-zinc-500 whitespace-nowrap">MACD</th>
                       <th className="border-b border-zinc-200 px-3 py-2 text-right font-bold text-zinc-500 whitespace-nowrap">Signal</th>
                       <th className="border-b border-r border-zinc-200 px-3 py-2 text-right font-bold text-zinc-500 whitespace-nowrap">BB%</th>
+                      <th className="border-b border-zinc-200 px-3 py-2 text-left font-bold text-zinc-500 whitespace-nowrap">Status</th>
+                      <th className="border-b border-zinc-200 px-3 py-2 text-right font-bold text-zinc-500 whitespace-nowrap">Qty</th>
+                      <th className="border-b border-zinc-200 px-3 py-2 text-right font-bold text-zinc-500 whitespace-nowrap">Buy ₹</th>
+                      <th className="border-b border-zinc-200 px-3 py-2 text-right font-bold text-zinc-500 whitespace-nowrap">P&amp;L ₹</th>
+                      <th className="border-b border-r border-zinc-200 px-3 py-2 text-right font-bold text-zinc-500 whitespace-nowrap">P&amp;L %</th>
                       <th className="border-b border-zinc-200 px-3 py-2 text-left font-bold text-zinc-500 whitespace-nowrap">Actions</th>
                     </tr>
                   </thead>
@@ -451,6 +494,8 @@ function WatchlistsPanel({ token }: { token: string }) {
                               {quotesLoading ? 'Loading…' : (q?.error ?? 'No data')}
                             </td>
                           )}
+
+                          <PositionCells p={q?.position} />
 
                           <td className="px-3 py-2 whitespace-nowrap">
                             <div className="flex items-center gap-2">

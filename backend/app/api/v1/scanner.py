@@ -14,6 +14,8 @@ from app.api.deps import CurrentUser, MarketDataDep, WatchlistDep, require_role
 from app.core.limiter import limiter
 from app.domain.models.user import UserRole
 from app.domain.models.watchlist import WatchlistItem
+from app.domain.services.live_positions import build_positions, normalise_symbol, position_view
+from app.infra.db.repositories.order_repo import OrderRepository
 from app.infra.discovery.universe import NSE_UNIVERSE
 from app.infra.market.stock_master import load_stock_master
 from app.infra.scanner.market_scanner import SCAN_CATALOG, run_market_scan
@@ -359,7 +361,16 @@ async def get_watchlist_quotes(
     symbols = [item.symbol for item in items]
     if not symbols:
         return []
-    return await fetch_enriched_quotes(symbols)
+    quotes = await fetch_enriched_quotes(symbols)
+
+    # Attach each stock's trade position (from filled live orders) so the watchlist shows
+    # status, buy price and P&L next to the LTP.
+    orders = await OrderRepository().list_by_user(str(current_user.id), limit=2000)
+    positions = build_positions(orders)
+    for q in quotes:
+        pos = positions.get(normalise_symbol(q.get("symbol", "")))
+        q["position"] = position_view(pos, q.get("ltp")) if pos else None
+    return quotes
 
 
 @router.post(

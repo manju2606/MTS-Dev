@@ -19,6 +19,7 @@ class Bar:
     low: float
     close: float
     volume: float
+    session: str | None = None  # trading day; VWAP restarts and opening ranges use the latest day
 
 
 @dataclass(frozen=True)
@@ -31,11 +32,24 @@ class Signal:
     evidence: dict = field(default_factory=dict)
 
 
+def latest_session(bars: list[Bar]) -> list[Bar]:
+    """The bars of the most recent trading day. All bars when they carry no day label."""
+    if not bars or bars[-1].session is None:
+        return bars
+    last = bars[-1].session
+    start = next(i for i, b in enumerate(bars) if b.session == last)
+    return bars[start:]
+
+
 def vwap_series(bars: list[Bar]) -> list[float]:
-    """Session VWAP over the bars given (the caller passes one session)."""
+    """Intraday VWAP that restarts at each trading day (one day when the bars carry no label)."""
     out: list[float] = []
     pv = vol = 0.0
+    current: str | None = None
     for b in bars:
+        if b.session is not None and b.session != current:
+            pv = vol = 0.0
+            current = b.session
         typical = (b.high + b.low + b.close) / 3
         pv += typical * b.volume
         vol += b.volume
@@ -43,10 +57,36 @@ def vwap_series(bars: list[Bar]) -> list[float]:
     return out
 
 
-def _levels(entry: float, atr: float, side: str) -> tuple[float, float]:
+# The first target sits 2.5 ATR away, so the reward-to-risk clears the engine's 2:1 minimum
+# with room. At exactly 2 ATR, rounding put intraday entries on the rejection line.
+@dataclass(frozen=True)
+class StrategyParams:
+    """Per-strategy stop and target distances, in ATR multiples."""
+
+    stop_atr: float = 1.0
+    target_atr: float = 2.5  # 2.5 ATR keeps the reward-to-risk clear of the engine's 2:1 minimum
+
+
+# One entry per strategy. Defaults are the values used so far; edit a row to change one strategy.
+STRATEGY_PARAMS: dict[str, StrategyParams] = {}
+
+
+def strategy_params(name: str) -> StrategyParams:
+    return STRATEGY_PARAMS.get(name, StrategyParams())
+
+
+def set_strategy_params(name: str, params: StrategyParams) -> None:
+    if name not in STRATEGIES:
+        raise ValueError(f"unknown strategy: {name}")
+    if params.stop_atr <= 0 or params.target_atr <= 0:
+        raise ValueError("stop and target must be positive ATR multiples")
+    STRATEGY_PARAMS[name] = params
+
+
+def _levels(entry: float, atr: float, side: str, params: StrategyParams) -> tuple[float, float]:
     if side == "BUY":
-        return entry - atr, entry + 2 * atr
-    return entry + atr, entry - 2 * atr
+        return entry - params.stop_atr * atr, entry + params.target_atr * atr
+    return entry + params.stop_atr * atr, entry - params.target_atr * atr
 
 
 def _atr(bars: list[Bar]) -> float | None:
@@ -59,7 +99,7 @@ def _signal(name: str, side: str, bars: list[Bar], evidence: dict) -> Signal | N
     if atr is None or atr <= 0:
         return None
     entry = bars[-1].close
-    stop, target = _levels(entry, atr, side)
+    stop, target = _levels(entry, atr, side, strategy_params(name))
     return Signal(
         name,
         side,
@@ -77,10 +117,11 @@ def _avg_volume(bars: list[Bar], n: int) -> float | None:
 
 
 def opening_range_breakout(bars: list[Bar], range_bars: int = 3) -> Signal | None:
-    """Close above the high of the first `range_bars` candles of the session."""
-    if len(bars) <= range_bars:
+    """Close above the high of the first `range_bars` candles of the latest session."""
+    today = latest_session(bars)
+    if len(today) <= range_bars:
         return None
-    hi = max(b.high for b in bars[:range_bars])
+    hi = max(b.high for b in today[:range_bars])
     if bars[-1].close > hi:
         return _signal("opening_range_breakout", "BUY", bars, {"range_high": hi})
     return None
@@ -209,6 +250,83 @@ def failed_breakout_reversal(bars: list[Bar], lookback: int = 20) -> Signal | No
     return None
 
 
+def opening_range_breakdown(bars: list[Bar], range_bars: int = 3) -> Signal | None:
+    """Mirror of the opening range breakout: close below the low of the first candles of the day."""
+    today = latest_session(bars)
+    if len(today) <= range_bars:
+        return None
+    lo = min(b.low for b in today[:range_bars])
+    if bars[-1].close < lo:
+        return _signal("opening_range_breakdown", "SELL", bars, {"range_low": lo})
+    return None
+
+
+def vwap_rejection(bars: list[Bar]) -> Signal | None:
+    """Close crosses below session VWAP on above-average volume (a rejected rally)."""
+    if len(bars) < 22:
+        return None
+    v = vwap_series(bars)
+    avg = _avg_volume(bars, 20)
+    if avg is None:
+        return None
+    crossed = bars[-2].close >= v[-2] and bars[-1].close < v[-1]
+    if crossed and bars[-1].volume >= avg:
+        return _signal("vwap_rejection", "SELL", bars, {"vwap": round(v[-1], 4)})
+    return None
+
+
+def ema_crossover_down(bars: list[Bar], fast: int = 9, slow: int = 21) -> Signal | None:
+    if len(bars) < slow + 2:
+        return None
+    closes = [b.close for b in bars]
+    f, s = ema(closes, fast), ema(closes, slow)
+    if f[-2] >= s[-2] and f[-1] < s[-1]:
+        return _signal(
+            "ema_crossover_down", "SELL", bars, {"fast": round(f[-1], 4), "slow": round(s[-1], 4)}
+        )
+    return None
+
+
+def momentum_breakdown(
+    bars: list[Bar], lookback: int = 10, min_roc_pct: float = 0.5
+) -> Signal | None:
+    """Close below the lowest low of the previous `lookback` candles, with downside momentum."""
+    if len(bars) < lookback + 2:
+        return None
+    prior_low = min(b.low for b in bars[-lookback - 1 : -1])
+    roc = (bars[-1].close - bars[-lookback - 1].close) / bars[-lookback - 1].close * 100
+    if bars[-1].close < prior_low and roc <= -min_roc_pct:
+        return _signal(
+            "momentum_breakdown", "SELL", bars, {"prior_low": prior_low, "roc_pct": round(roc, 3)}
+        )
+    return None
+
+
+def volume_breakdown(
+    bars: list[Bar], lookback: int = 20, volume_mult: float = 2.0
+) -> Signal | None:
+    """Close below the prior low on at least `volume_mult` times average volume."""
+    if len(bars) < lookback + 1:
+        return None
+    avg = _avg_volume(bars, lookback)
+    prior_low = min(b.low for b in bars[-lookback - 1 : -1])
+    if avg and bars[-1].close < prior_low and bars[-1].volume >= volume_mult * avg:
+        return _signal(
+            "volume_breakdown", "SELL", bars, {"volume_ratio": round(bars[-1].volume / avg, 2)}
+        )
+    return None
+
+
+def support_breakdown(bars: list[Bar], lookback: int = 20) -> Signal | None:
+    """Two consecutive closes below the lowest close of the prior `lookback` candles."""
+    if len(bars) < lookback + 2:
+        return None
+    support = min(b.close for b in bars[-lookback - 2 : -2])
+    if bars[-2].close < support and bars[-1].close < support:
+        return _signal("support_breakdown", "SELL", bars, {"support": round(support, 4)})
+    return None
+
+
 STRATEGIES = {
     "opening_range_breakout": opening_range_breakout,
     "vwap_breakout": vwap_breakout,
@@ -220,6 +338,12 @@ STRATEGIES = {
     "support_resistance_breakout": support_resistance_breakout,
     "pullback_continuation": pullback_continuation,
     "failed_breakout_reversal": failed_breakout_reversal,
+    "opening_range_breakdown": opening_range_breakdown,
+    "vwap_rejection": vwap_rejection,
+    "ema_crossover_down": ema_crossover_down,
+    "momentum_breakdown": momentum_breakdown,
+    "volume_breakdown": volume_breakdown,
+    "support_breakdown": support_breakdown,
 }
 
 
@@ -230,3 +354,8 @@ def evaluate_all(bars: list[Bar]) -> list[Signal]:
         if sig is not None:
             out.append(sig)
     return out
+
+
+# Every strategy starts with the default parameters; the table can then be edited per strategy.
+for _name in STRATEGIES:
+    STRATEGY_PARAMS.setdefault(_name, StrategyParams())

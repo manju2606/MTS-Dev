@@ -5,6 +5,22 @@ import { readPageCache, writePageCache } from '@/lib/page-cache'
 import { getResearchLtp } from '@/lib/api'
 import { useRouter } from 'next/navigation'
 import { NavBar } from '@/components/nav-bar'
+import { RegimeTab, MtfTab, EarlyTab, WinRateTab, ModelsTab, MissedTab, QualityTab, AllocationTab, OptimizerTab } from '@/app/agentic-insights/agentic-insights-view'
+import { MarketIntelPanel } from '@/app/market-intel/market-intel-view'
+import { MarketSummaryPanel } from '@/components/market-summary-panel'
+import { MtfTop3Panel } from '@/components/mtf-top3-panel'
+import { EarlySweepPanel } from '@/components/early-sweep-panel'
+import { BtstIntelPanel } from '@/app/btst-intel/btst-intel-view'
+import { SwingIntelPanel } from '@/components/swing-intel-panel'
+import { IntradayIntelPanel } from '@/components/intraday-intel-panel'
+import { BreadthPanel } from '@/components/breadth-panel'
+import { GlobalMarketsPanel } from '@/components/global-markets-panel'
+import { SessionIntelPanel } from '@/components/session-intel-panel'
+import { CatalystsPanel } from '@/components/catalysts-panel'
+import { CandidatesPanel } from '@/app/agentic-candidates/agentic-candidates-view'
+import { CallTrackerPanel } from '@/components/call-tracker-panel'
+import { ExecutionQualityPanel } from '@/components/execution-quality-panel'
+import { RealizedPnlChart } from '@/components/realized-pnl-chart'
 import {
   AGENTIC_BANNER,
   agenticControl,
@@ -49,14 +65,42 @@ type CachedAgentic = {
   risk: AgenticRiskEvent[]; emails: AgenticEmail[]; accuracy: { evaluated: number; directional_accuracy: number | null; mae_return_pct: number | null } | null
 }
 
-type Tab = 'overview' | 'scanner' | 'predictions' | 'positions' | 'trades' | 'orders' | 'ledger' | 'activity' | 'risk' | 'emails' | 'history'
-const TABS: { key: Tab; label: string }[] = [
-  { key: 'overview', label: 'Overview' }, { key: 'scanner', label: 'AI Scanner' },
-  { key: 'predictions', label: 'Predictions' }, { key: 'positions', label: 'Open Positions' },
-  { key: 'trades', label: 'Completed Trades' }, { key: 'orders', label: 'Orders' },
-  { key: 'ledger', label: 'Portfolio Ledger' }, { key: 'activity', label: 'Agent Activity' },
-  { key: 'risk', label: 'Risk Events' }, { key: 'emails', label: 'Email History' }, { key: 'history', label: 'History' },
+type Tab =
+  | 'overview' | 'positions' | 'orders' | 'trades' | 'ledger'
+  | 'summary' | 'market' | 'mtf' | 'early' | 'btst' | 'swing' | 'intraday'
+  | 'scanner' | 'predictions' | 'candidates'
+  | 'execution' | 'tracker' | 'winrate' | 'missed' | 'quality' | 'allocation'
+  | 'models' | 'optimizer'
+  | 'activity' | 'risk' | 'emails' | 'history'
+
+// Top-level groups; the active group's tabs show as a second row.
+const GROUPS: { key: string; label: string; tabs: { key: Tab; label: string }[] }[] = [
+  { key: 'overview', label: 'Overview', tabs: [{ key: 'overview', label: 'Overview' }] },
+  { key: 'trading', label: 'Trading', tabs: [
+    { key: 'positions', label: 'Open positions' }, { key: 'orders', label: 'Orders' },
+    { key: 'execution', label: 'Execution quality' },
+    { key: 'trades', label: 'Completed trades' }, { key: 'ledger', label: 'Portfolio ledger' },
+  ] },
+  { key: 'intel', label: 'Intelligence', tabs: [
+    { key: 'summary', label: 'Market Summary' }, { key: 'market', label: 'Market' }, { key: 'mtf', label: 'Multi-timeframe' },
+    { key: 'early', label: 'Early opportunity' }, { key: 'btst', label: 'BTST' },
+    { key: 'swing', label: 'Swing' }, { key: 'intraday', label: 'Intraday' },
+  ] },
+  { key: 'scanner', label: 'Scanner', tabs: [
+    { key: 'scanner', label: 'AI scanner' }, { key: 'candidates', label: 'Candidates & research' },
+    { key: 'predictions', label: 'Predictions' },
+  ] },
+  { key: 'performance', label: 'Performance', tabs: [
+    { key: 'tracker', label: 'Call tracker' }, { key: 'winrate', label: 'Win rate' }, { key: 'missed', label: 'Missed opportunities' },
+    { key: 'quality', label: 'Decision quality' }, { key: 'allocation', label: 'Allocation' },
+  ] },
+  { key: 'models', label: 'Models', tabs: [{ key: 'models', label: 'Leaderboard' }] },
+  { key: 'system', label: 'System', tabs: [
+    { key: 'optimizer', label: 'Optimizer' }, { key: 'activity', label: 'Agent activity' },
+    { key: 'risk', label: 'Risk events' }, { key: 'emails', label: 'Email history' }, { key: 'history', label: 'History' },
+  ] },
 ]
+const ALL_TABS: Tab[] = GROUPS.flatMap(g => g.tabs.map(t => t.key))
 
 const money = (v: number | null | undefined) =>
   v === null || v === undefined ? '—' : `₹${v.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
@@ -145,22 +189,6 @@ function Table({ head, rows, empty = 'No records yet.', tradedCol, tradedSymbols
   )
 }
 
-function EquitySpark({ trades }: { trades: AgenticTrade[] }) {
-  const ordered = [...trades].reverse()
-  const pts: number[] = []
-  let cum = 0
-  for (const t of ordered) { cum += t.net_pnl ?? 0; pts.push(cum) }
-  if (pts.length < 2) return <p className="text-xs text-zinc-500">The cumulative P&amp;L chart appears after two closed trades.</p>
-  const min = Math.min(0, ...pts), max = Math.max(0, ...pts), span = max - min || 1
-  const w = 600, h = 120
-  const path = pts.map((v, i) => `${(i / (pts.length - 1)) * w},${h - ((v - min) / span) * h}`).join(' ')
-  return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="h-32 w-full rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
-      <polyline points={path} fill="none" stroke="#6366f1" strokeWidth="2" />
-    </svg>
-  )
-}
-
 function istDay(offsetDays: number): string {
   const d = new Date(Date.now() - offsetDays * 86400000)
   return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
@@ -226,6 +254,12 @@ export default function AgenticPaperView() {
   const [isAdmin, setIsAdmin] = useState(false)
   const [authChecked, setAuthChecked] = useState(false)
   const [tab, setTab] = useState<Tab>('overview')
+
+  // Deep link: /agentic-paper?tab=winrate opens that tab (old Insights and Intelligence links use this).
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get('tab')
+    if (wanted && (ALL_TABS as string[]).includes(wanted)) setTab(wanted as Tab)
+  }, [])
   const [disabled, setDisabled] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -283,7 +317,7 @@ export default function AgenticPaperView() {
   }
 
   // Live LTP for symbols shown on this page; refreshed every minute.
-  const tableSymbols = [...new Set([...predictions.map(p => p.symbol), ...positions.map(p => p.symbol)])].slice(0, 100).join(',')
+  const tableSymbols = [...new Set([...predictions.map(p => p.symbol), ...positions.map(p => p.symbol), ...orders.map(o => o.symbol)])].slice(0, 100).join(',')
   useEffect(() => {
     if (!token || !tableSymbols) return
     const fetchLtp = () => getResearchLtp(token, tableSymbols.split(',')).then(r => setLtp(r.prices)).catch(() => undefined)
@@ -356,16 +390,38 @@ export default function AgenticPaperView() {
             </div>
 
             <div className="flex flex-wrap gap-2">
-              {TABS.map(t => (
-                <button key={t.key} onClick={() => setTab(t.key)}
-                  className={`${pillCls} ${tab === t.key ? 'bg-indigo-600 text-white' : 'border border-zinc-200 bg-white text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200'}`}>
-                  {t.label}
-                </button>
-              ))}
+              {GROUPS.map(g => {
+                const active = g.tabs.some(t => t.key === tab)
+                return (
+                  <button key={g.key} onClick={() => setTab(g.tabs[0].key)}
+                    className={`${pillCls} ${active ? 'bg-indigo-600 text-white' : 'border border-zinc-200 bg-white text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200'}`}>
+                    {g.label}
+                  </button>
+                )
+              })}
             </div>
+            {(() => {
+              const group = GROUPS.find(g => g.tabs.some(t => t.key === tab))
+              if (!group || group.tabs.length < 2) return null
+              return (
+                <div className="flex flex-wrap gap-2 border-l-2 border-indigo-200 pl-3 dark:border-indigo-900">
+                  {group.tabs.map(t => (
+                    <button key={t.key} onClick={() => setTab(t.key)}
+                      className={`${pillCls} ${tab === t.key ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900' : 'border border-zinc-200 bg-white text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200'}`}>
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              )
+            })()}
 
             {tab === 'overview' && (
               <section className="space-y-4">
+                <div className="flex justify-end">
+                  <button type="button" onClick={() => setTab('winrate')} className="text-xs font-medium text-blue-600 hover:underline">
+                    View win rate by strategy, exit and time of day →
+                  </button>
+                </div>
                 <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
                   <Stat label="Starting capital" value={money(overview.starting_capital)}  onClick={() => setTab('ledger')} />
                   <Stat label="Available cash" value={money(overview.available_cash)}  onClick={() => setTab('ledger')} />
@@ -380,8 +436,7 @@ export default function AgenticPaperView() {
                   <Stat label="Predictions scored" value={String(accuracy?.evaluated ?? 0)}  onClick={() => setTab('predictions')} />
                   <Stat label="Ledger" value={ledger?.reconciles ? 'Reconciled' : 'MISMATCH'} tone={ledger?.reconciles ? 'text-emerald-600' : 'text-red-500'}  onClick={() => setTab('ledger')} />
                 </div>
-                <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">Cumulative realized P&amp;L</h2>
-                <EquitySpark trades={trades} />
+                <RealizedPnlChart trades={trades} />
               </section>
             )}
 
@@ -442,9 +497,10 @@ export default function AgenticPaperView() {
             )}
 
             {tab === 'orders' && (
-              <Table head={['Time', 'Symbol', 'Side', 'Type', 'Status', 'Req. qty', 'Filled', 'Price', 'Fees', 'Reason']}
+              <Table head={['Time', 'Symbol', 'Side', 'Type', 'Status', 'Req. qty', 'Filled', 'Price', 'LTP', 'Fees', 'Reason']}
                 rows={orders.map(o => [new Date(o.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }), o.symbol, o.side, o.order_type,
                   o.status, o.requested_quantity, o.filled_quantity, money(o.executed_price ?? o.requested_price),
+                  ltp[o.symbol] ? <span key="l" className="font-mono">{money(ltp[o.symbol].ltp)} <span className={`text-[10px] ${signed(ltp[o.symbol].pct_change)}`}>{pctText(ltp[o.symbol].pct_change)}</span></span> : '—',
                   money(o.fees), o.reason ?? '—'])} />
             )}
 
@@ -488,6 +544,46 @@ export default function AgenticPaperView() {
               </section>
             )}
 
+            {tab === 'summary' && (
+              <section className="space-y-4">
+                <MarketSummaryPanel token={token} />
+              </section>
+            )}
+
+            {tab === 'market' && (
+              <section className="space-y-4">
+                <RegimeTab token={token} />
+                <MarketIntelPanel token={token} />
+                <BreadthPanel token={token} />
+                <GlobalMarketsPanel token={token} />
+                <SessionIntelPanel token={token} />
+                <CatalystsPanel token={token} />
+              </section>
+            )}
+            {tab === 'mtf' && (
+              <section className="space-y-4">
+                <MtfTop3Panel token={token} />
+                <MtfTab token={token} />
+              </section>
+            )}
+            {tab === 'early' && (
+              <section className="space-y-4">
+                <EarlySweepPanel token={token} />
+                <EarlyTab token={token} />
+              </section>
+            )}
+            {tab === 'btst' && <BtstIntelPanel token={token} />}
+            {tab === 'swing' && <SwingIntelPanel token={token} />}
+            {tab === 'intraday' && <IntradayIntelPanel token={token} />}
+            {tab === 'tracker' && <CallTrackerPanel token={token} />}
+            {tab === 'execution' && <ExecutionQualityPanel token={token} />}
+            {tab === 'winrate' && <WinRateTab token={token} />}
+            {tab === 'missed' && <MissedTab token={token} />}
+            {tab === 'quality' && <QualityTab token={token} />}
+            {tab === 'allocation' && <AllocationTab token={token} />}
+            {tab === 'models' && <ModelsTab token={token} isAdmin={isAdmin} />}
+            {tab === 'optimizer' && <OptimizerTab token={token} isAdmin={isAdmin} />}
+            {tab === 'candidates' && <CandidatesPanel />}
             {tab === 'history' && <HistoryPanel token={token} />}
 
             {tab === 'emails' && (

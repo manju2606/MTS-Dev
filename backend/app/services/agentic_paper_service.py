@@ -175,9 +175,13 @@ async def _realized_since(db: AsyncSession, p: PaperPortfolioORM, since: datetim
 
 
 async def _consecutive_losses(db: AsyncSession, p: PaperPortfolioORM) -> int:
+    """Losing trades in a row, counting only trades closed today: the streak resets each day."""
     rows = await db.execute(
         select(PaperTradeORM.net_pnl)
-        .where(PaperTradeORM.portfolio_id == p.id)
+        .where(
+            PaperTradeORM.portfolio_id == p.id,
+            PaperTradeORM.closed_at >= _today_start(),
+        )
         .order_by(PaperTradeORM.closed_at.desc())
         .limit(10)
     )
@@ -603,3 +607,25 @@ async def predictions_for(
 
 def as_day(d: datetime) -> date:
     return d.date()
+
+
+async def closed_trades_for_report(db: AsyncSession, limit: int = 2000) -> list:
+    """Closed paper trades with their position open time, for the win-rate report."""
+    from app.domain.services.analytics.winrate import ClosedTrade
+    from app.infra.db.agentic_paper_models import PaperPositionORM, PaperTradeORM
+
+    rows = await db.execute(
+        select(PaperTradeORM, PaperPositionORM.opened_at)
+        .join(PaperPositionORM, PaperPositionORM.id == PaperTradeORM.position_id)
+        .order_by(PaperTradeORM.closed_at.desc())
+        .limit(limit)
+    )
+    return [
+        ClosedTrade(
+            strategy=t.strategy,
+            net_pnl=float(t.net_pnl),
+            exit_reason=t.exit_reason,
+            opened_at=opened,
+        )
+        for t, opened in rows.all()
+    ]

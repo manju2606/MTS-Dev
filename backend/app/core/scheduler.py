@@ -1530,7 +1530,7 @@ def start_scheduler() -> None:
         CronTrigger(
             day_of_week="mon-fri",
             hour="9-15",
-            minute="*/5",
+            minute="*/30",
             second="30",
             timezone="Asia/Kolkata",
         ),

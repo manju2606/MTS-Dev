@@ -68,7 +68,7 @@ class AgentConfig:
     fees: FeeSchedule = field(default_factory=FeeSchedule)
     execution: ExecutionAssumptions = field(default_factory=ExecutionAssumptions)
     scan_min_ai_score: int = 75
-    btst_min_ai_score: int = 80
+    btst_min_ai_score: int = 75
     btst_min_probability_up: Decimal = D("0.65")
     min_risk_reward: Decimal = D("2")
     target1_fraction: Decimal = D("0.5")  # share of position closed at target 1

@@ -1,0 +1,702 @@
+{
+  "generated_on": "2026-12-23",
+  "method": "Five-minute replay of 28 NIFTY names over 60 days, with a 30-bar warm-up from the previous session. Walk-forward split: first two-thirds selection, last third out of sample. Trades enter at a confirmed signal bar; stop 1 ATR; target 2.5 ATR; time exit. No costs or slippage. Intervals: Wilson for win rate, normal for expectancy.",
+  "verdict": "No reliable edge out of sample. Expectancy is near zero and its interval includes zero in every window.",
+  "symbols_fetched": 28,
+  "days": 60,
+  "selection_period": [
+    "2026-09-25",
+    "2026-11-25"
+  ],
+  "test_period": [
+    "2026-11-26",
+    "2026-12-23"
+  ],
+  "baseline": {
+    "selection": {
+      "overall": {
+        "trades": 1120,
+        "hit_rate_pct": 31.1,
+        "hit_rate_ci95_pct": [
+          28.4,
+          33.8
+        ],
+        "expectancy_r": 0.081,
+        "expectancy_ci95_r": [
+          -0.013,
+          0.175
+        ],
+        "enough_sample": true
+      },
+      "by_score": {
+        "3": {
+          "trades": 841,
+          "hit_rate_pct": 31.3,
+          "hit_rate_ci95_pct": [
+            28.2,
+            34.5
+          ],
+          "expectancy_r": 0.086,
+          "expectancy_ci95_r": [
+            -0.023,
+            0.195
+          ],
+          "enough_sample": true
+        },
+        "4": {
+          "trades": 225,
+          "hit_rate_pct": 30.7,
+          "hit_rate_ci95_pct": [
+            25.0,
+            37.0
+          ],
+          "expectancy_r": 0.073,
+          "expectancy_ci95_r": [
+            -0.138,
+            0.285
+          ],
+          "enough_sample": true
+        },
+        "5": {
+          "trades": 54,
+          "hit_rate_pct": 29.6,
+          "hit_rate_ci95_pct": [
+            19.1,
+            42.8
+          ],
+          "expectancy_r": 0.037,
+          "expectancy_ci95_r": [
+            -0.393,
+            0.467
+          ],
+          "enough_sample": true
+        }
+      }
+    },
+    "out_of_sample": {
+      "overall": {
+        "trades": 560,
+        "hit_rate_pct": 30.5,
+        "hit_rate_ci95_pct": [
+          26.9,
+          34.5
+        ],
+        "expectancy_r": 0.048,
+        "expectancy_ci95_r": [
+          -0.084,
+          0.18
+        ],
+        "enough_sample": true
+      },
+      "by_score": {
+        "3": {
+          "trades": 430,
+          "hit_rate_pct": 30.5,
+          "hit_rate_ci95_pct": [
+            26.3,
+            35.0
+          ],
+          "expectancy_r": 0.039,
+          "expectancy_ci95_r": [
+            -0.11,
+            0.189
+          ],
+          "enough_sample": true
+        },
+        "4": {
+          "trades": 112,
+          "hit_rate_pct": 27.7,
+          "hit_rate_ci95_pct": [
+            20.2,
+            36.6
+          ],
+          "expectancy_r": -0.031,
+          "expectancy_ci95_r": [
+            -0.323,
+            0.26
+          ],
+          "enough_sample": true
+        },
+        "5": {
+          "trades": 18,
+          "hit_rate_pct": 50.0,
+          "hit_rate_ci95_pct": [
+            29.0,
+            71.0
+          ],
+          "expectancy_r": 0.75,
+          "expectancy_ci95_r": [
+            -0.082,
+            1.582
+          ],
+          "enough_sample": false
+        }
+      }
+    },
+    "losses_out_of_sample": {
+      "losing_trades": 389,
+      "causes": {
+        "false_breakout": {
+          "count": 229,
+          "share_pct": 58.9
+        },
+        "stop_too_tight": {
+          "count": 50,
+          "share_pct": 12.9
+        },
+        "excessive_volatility": {
+          "count": 0,
+          "share_pct": 0.0
+        },
+        "adverse_move": {
+          "count": 110,
+          "share_pct": 28.3
+        },
+        "no_follow_through": {
+          "count": 0,
+          "share_pct": 0.0
+        }
+      },
+      "by_strategy": {
+        "ema_crossover": {
+          "false_breakout": 25,
+          "stop_too_tight": 4,
+          "excessive_volatility": 0,
+          "adverse_move": 26,
+          "no_follow_through": 0
+        },
+        "ema_crossover_down": {
+          "false_breakout": 8,
+          "stop_too_tight": 2,
+          "excessive_volatility": 0,
+          "adverse_move": 1,
+          "no_follow_through": 0
+        },
+        "failed_breakout_reversal": {
+          "false_breakout": 24,
+          "stop_too_tight": 4,
+          "excessive_volatility": 0,
+          "adverse_move": 5,
+          "no_follow_through": 0
+        },
+        "momentum_breakdown": {
+          "false_breakout": 5,
+          "stop_too_tight": 3,
+          "excessive_volatility": 0,
+          "adverse_move": 3,
+          "no_follow_through": 0
+        },
+        "momentum_breakout": {
+          "false_breakout": 5,
+          "stop_too_tight": 1,
+          "excessive_volatility": 0,
+          "adverse_move": 3,
+          "no_follow_through": 0
+        },
+        "opening_range_breakdown": {
+          "false_breakout": 40,
+          "stop_too_tight": 12,
+          "excessive_volatility": 0,
+          "adverse_move": 27,
+          "no_follow_through": 0
+        },
+        "opening_range_breakout": {
+          "false_breakout": 22,
+          "stop_too_tight": 5,
+          "excessive_volatility": 0,
+          "adverse_move": 10,
+          "no_follow_through": 0
+        },
+        "pullback_continuation": {
+          "false_breakout": 6,
+          "stop_too_tight": 2,
+          "excessive_volatility": 0,
+          "adverse_move": 4,
+          "no_follow_through": 0
+        },
+        "support_breakdown": {
+          "false_breakout": 0,
+          "stop_too_tight": 0,
+          "excessive_volatility": 0,
+          "adverse_move": 1,
+          "no_follow_through": 0
+        },
+        "support_resistance_breakout": {
+          "false_breakout": 14,
+          "stop_too_tight": 3,
+          "excessive_volatility": 0,
+          "adverse_move": 5,
+          "no_follow_through": 0
+        },
+        "volume_breakdown": {
+          "false_breakout": 1,
+          "stop_too_tight": 0,
+          "excessive_volatility": 0,
+          "adverse_move": 1,
+          "no_follow_through": 0
+        },
+        "vwap_breakout": {
+          "false_breakout": 42,
+          "stop_too_tight": 7,
+          "excessive_volatility": 0,
+          "adverse_move": 17,
+          "no_follow_through": 0
+        },
+        "vwap_rejection": {
+          "false_breakout": 37,
+          "stop_too_tight": 7,
+          "excessive_volatility": 0,
+          "adverse_move": 7,
+          "no_follow_through": 0
+        }
+      },
+      "not_available": {
+        "weak_market_alignment": "needs index direction data at the entry bar (not stored)",
+        "sector_mismatch": "needs sector strength history (not stored)",
+        "news_event": "needs a corporate-event feed (not connected)",
+        "execution_slippage": "replay fills at the bar close, so no fill data exists",
+        "prediction_error": "needs the model's forecast per trade (not in this replay)",
+        "regime_mismatch": "needs the market regime at each trade (not in this replay)"
+      }
+    }
+  },
+  "opening_after_0945": {
+    "selection": {
+      "overall": {
+        "trades": 1120,
+        "hit_rate_pct": 31.4,
+        "hit_rate_ci95_pct": [
+          28.8,
+          34.2
+        ],
+        "expectancy_r": 0.093,
+        "expectancy_ci95_r": [
+          -0.002,
+          0.187
+        ],
+        "enough_sample": true
+      },
+      "by_score": {
+        "3": {
+          "trades": 839,
+          "hit_rate_pct": 31.8,
+          "hit_rate_ci95_pct": [
+            28.8,
+            35.1
+          ],
+          "expectancy_r": 0.104,
+          "expectancy_ci95_r": [
+            -0.005,
+            0.214
+          ],
+          "enough_sample": true
+        },
+        "4": {
+          "trades": 226,
+          "hit_rate_pct": 30.5,
+          "hit_rate_ci95_pct": [
+            24.9,
+            36.8
+          ],
+          "expectancy_r": 0.069,
+          "expectancy_ci95_r": [
+            -0.142,
+            0.279
+          ],
+          "enough_sample": true
+        },
+        "5": {
+          "trades": 55,
+          "hit_rate_pct": 29.1,
+          "hit_rate_ci95_pct": [
+            18.8,
+            42.1
+          ],
+          "expectancy_r": 0.018,
+          "expectancy_ci95_r": [
+            -0.406,
+            0.442
+          ],
+          "enough_sample": true
+        }
+      }
+    },
+    "out_of_sample": {
+      "overall": {
+        "trades": 560,
+        "hit_rate_pct": 29.8,
+        "hit_rate_ci95_pct": [
+          26.2,
+          33.7
+        ],
+        "expectancy_r": 0.026,
+        "expectancy_ci95_r": [
+          -0.105,
+          0.157
+        ],
+        "enough_sample": true
+      },
+      "by_score": {
+        "3": {
+          "trades": 431,
+          "hit_rate_pct": 29.7,
+          "hit_rate_ci95_pct": [
+            25.6,
+            34.2
+          ],
+          "expectancy_r": 0.016,
+          "expectancy_ci95_r": [
+            -0.133,
+            0.165
+          ],
+          "enough_sample": true
+        },
+        "4": {
+          "trades": 111,
+          "hit_rate_pct": 27.0,
+          "hit_rate_ci95_pct": [
+            19.6,
+            36.0
+          ],
+          "expectancy_r": -0.054,
+          "expectancy_ci95_r": [
+            -0.345,
+            0.236
+          ],
+          "enough_sample": true
+        },
+        "5": {
+          "trades": 18,
+          "hit_rate_pct": 50.0,
+          "hit_rate_ci95_pct": [
+            29.0,
+            71.0
+          ],
+          "expectancy_r": 0.75,
+          "expectancy_ci95_r": [
+            -0.082,
+            1.582
+          ],
+          "enough_sample": false
+        }
+      }
+    },
+    "losses_out_of_sample": {
+      "losing_trades": 393,
+      "causes": {
+        "false_breakout": {
+          "count": 232,
+          "share_pct": 59.0
+        },
+        "stop_too_tight": {
+          "count": 49,
+          "share_pct": 12.5
+        },
+        "excessive_volatility": {
+          "count": 0,
+          "share_pct": 0.0
+        },
+        "adverse_move": {
+          "count": 111,
+          "share_pct": 28.2
+        },
+        "no_follow_through": {
+          "count": 1,
+          "share_pct": 0.3
+        }
+      },
+      "by_strategy": {
+        "ema_crossover": {
+          "false_breakout": 32,
+          "stop_too_tight": 5,
+          "excessive_volatility": 0,
+          "adverse_move": 27,
+          "no_follow_through": 0
+        },
+        "ema_crossover_down": {
+          "false_breakout": 9,
+          "stop_too_tight": 3,
+          "excessive_volatility": 0,
+          "adverse_move": 2,
+          "no_follow_through": 0
+        },
+        "failed_breakout_reversal": {
+          "false_breakout": 24,
+          "stop_too_tight": 4,
+          "excessive_volatility": 0,
+          "adverse_move": 5,
+          "no_follow_through": 0
+        },
+        "momentum_breakdown": {
+          "false_breakout": 15,
+          "stop_too_tight": 4,
+          "excessive_volatility": 0,
+          "adverse_move": 3,
+          "no_follow_through": 0
+        },
+        "momentum_breakout": {
+          "false_breakout": 10,
+          "stop_too_tight": 1,
+          "excessive_volatility": 0,
+          "adverse_move": 5,
+          "no_follow_through": 0
+        },
+        "opening_range_breakdown": {
+          "false_breakout": 28,
+          "stop_too_tight": 10,
+          "excessive_volatility": 0,
+          "adverse_move": 25,
+          "no_follow_through": 0
+        },
+        "opening_range_breakout": {
+          "false_breakout": 12,
+          "stop_too_tight": 3,
+          "excessive_volatility": 0,
+          "adverse_move": 8,
+          "no_follow_through": 0
+        },
+        "pullback_continuation": {
+          "false_breakout": 6,
+          "stop_too_tight": 2,
+          "excessive_volatility": 0,
+          "adverse_move": 4,
+          "no_follow_through": 0
+        },
+        "support_breakdown": {
+          "false_breakout": 0,
+          "stop_too_tight": 0,
+          "excessive_volatility": 0,
+          "adverse_move": 1,
+          "no_follow_through": 0
+        },
+        "support_resistance_breakout": {
+          "false_breakout": 15,
+          "stop_too_tight": 3,
+          "excessive_volatility": 0,
+          "adverse_move": 5,
+          "no_follow_through": 0
+        },
+        "volume_breakdown": {
+          "false_breakout": 1,
+          "stop_too_tight": 0,
+          "excessive_volatility": 0,
+          "adverse_move": 2,
+          "no_follow_through": 0
+        },
+        "vwap_breakout": {
+          "false_breakout": 42,
+          "stop_too_tight": 7,
+          "excessive_volatility": 0,
+          "adverse_move": 17,
+          "no_follow_through": 1
+        },
+        "vwap_rejection": {
+          "false_breakout": 38,
+          "stop_too_tight": 7,
+          "excessive_volatility": 0,
+          "adverse_move": 7,
+          "no_follow_through": 0
+        }
+      },
+      "not_available": {
+        "weak_market_alignment": "needs index direction data at the entry bar (not stored)",
+        "sector_mismatch": "needs sector strength history (not stored)",
+        "news_event": "needs a corporate-event feed (not connected)",
+        "execution_slippage": "replay fills at the bar close, so no fill data exists",
+        "prediction_error": "needs the model's forecast per trade (not in this replay)",
+        "regime_mismatch": "needs the market regime at each trade (not in this replay)"
+      }
+    }
+  },
+  "session_windows_out_of_sample": {
+    "09:15-10:15": {
+      "overall": {
+        "trades": 413,
+        "hit_rate_pct": 28.3,
+        "hit_rate_ci95_pct": [
+          24.2,
+          32.9
+        ],
+        "expectancy_r": -0.027,
+        "expectancy_ci95_r": [
+          -0.178,
+          0.123
+        ],
+        "enough_sample": true
+      },
+      "by_score": {
+        "3": {
+          "trades": 311,
+          "hit_rate_pct": 28.6,
+          "hit_rate_ci95_pct": [
+            23.9,
+            33.9
+          ],
+          "expectancy_r": -0.023,
+          "expectancy_ci95_r": [
+            -0.197,
+            0.15
+          ],
+          "enough_sample": true
+        },
+        "4": {
+          "trades": 90,
+          "hit_rate_pct": 23.3,
+          "hit_rate_ci95_pct": [
+            15.8,
+            33.1
+          ],
+          "expectancy_r": -0.183,
+          "expectancy_ci95_r": [
+            -0.491,
+            0.124
+          ],
+          "enough_sample": true
+        },
+        "5": {
+          "trades": 12,
+          "hit_rate_pct": 58.3,
+          "hit_rate_ci95_pct": [
+            32.0,
+            80.7
+          ],
+          "expectancy_r": 1.042,
+          "expectancy_ci95_r": [
+            0.022,
+            2.061
+          ],
+          "enough_sample": false
+        }
+      }
+    },
+    "10:15-12:00": {
+      "overall": {
+        "trades": 126,
+        "hit_rate_pct": 36.5,
+        "hit_rate_ci95_pct": [
+          28.6,
+          45.2
+        ],
+        "expectancy_r": 0.248,
+        "expectancy_ci95_r": [
+          -0.043,
+          0.538
+        ],
+        "enough_sample": true
+      },
+      "by_score": {
+        "3": {
+          "trades": 104,
+          "hit_rate_pct": 34.6,
+          "hit_rate_ci95_pct": [
+            26.2,
+            44.2
+          ],
+          "expectancy_r": 0.175,
+          "expectancy_ci95_r": [
+            -0.139,
+            0.49
+          ],
+          "enough_sample": true
+        },
+        "4": {
+          "trades": 17,
+          "hit_rate_pct": 47.1,
+          "hit_rate_ci95_pct": [
+            26.2,
+            69.0
+          ],
+          "expectancy_r": 0.647,
+          "expectancy_ci95_r": [
+            -0.209,
+            1.503
+          ],
+          "enough_sample": false
+        },
+        "5": {
+          "trades": 5,
+          "hit_rate_pct": 40.0,
+          "hit_rate_ci95_pct": [
+            11.8,
+            76.9
+          ],
+          "expectancy_r": 0.4,
+          "expectancy_ci95_r": [
+            -1.28,
+            2.08
+          ],
+          "enough_sample": false
+        }
+      }
+    },
+    "12:00-13:30": {
+      "overall": {
+        "trades": 21,
+        "hit_rate_pct": 38.1,
+        "hit_rate_ci95_pct": [
+          20.8,
+          59.1
+        ],
+        "expectancy_r": 0.333,
+        "expectancy_ci95_r": [
+          -0.412,
+          1.078
+        ],
+        "enough_sample": false
+      },
+      "by_score": {
+        "3": {
+          "trades": 15,
+          "hit_rate_pct": 40.0,
+          "hit_rate_ci95_pct": [
+            19.8,
+            64.3
+          ],
+          "expectancy_r": 0.4,
+          "expectancy_ci95_r": [
+            -0.498,
+            1.298
+          ],
+          "enough_sample": false
+        },
+        "4": {
+          "trades": 5,
+          "hit_rate_pct": 40.0,
+          "hit_rate_ci95_pct": [
+            11.8,
+            76.9
+          ],
+          "expectancy_r": 0.4,
+          "expectancy_ci95_r": [
+            -1.28,
+            2.08
+          ],
+          "enough_sample": false
+        },
+        "5": {
+          "trades": 1,
+          "hit_rate_pct": 0.0,
+          "hit_rate_ci95_pct": [
+            0.0,
+            79.3
+          ],
+          "expectancy_r": -1.0,
+          "expectancy_ci95_r": [
+            null,
+            null
+          ],
+          "enough_sample": false
+        }
+      }
+    },
+    "13:30-15:10": {
+      "overall": {
+        "trades": 0,
+        "hit_rate_pct": null,
+        "expectancy_r": null
+      },
+      "by_score": {}
+    }
+  },
+  "note": "Replay on historical 5-minute bars. Not a forecast. Costs not included."
+}

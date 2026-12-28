@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { readPageCache, writePageCache } from '@/lib/page-cache'
 import { useRouter } from 'next/navigation'
-import { NavBar } from '@/components/nav-bar'
 import {
   getMe,
   getResearchJob,
@@ -268,7 +267,7 @@ function ForecastTable({
   )
 }
 
-export default function CandidatesView() {
+export function CandidatesPanel() {
   const router = useRouter()
   const [token, setToken] = useState('')
   const [isAdmin, setIsAdmin] = useState(false)
@@ -379,9 +378,7 @@ export default function CandidatesView() {
   }
 
   return (
-    <div className="min-h-full bg-zinc-50 dark:bg-zinc-950">
-      <NavBar active="Candidates & Research" />
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-8">
+    <div className="space-y-6">
         <div className="flex flex-wrap items-end gap-3">
           <div>
             <h1 className="text-lg font-semibold text-zinc-900 dark:text-zinc-50">Candidates &amp; Research</h1>
@@ -508,7 +505,6 @@ export default function CandidatesView() {
             </>
           ) : <p className="text-sm text-zinc-500">Loading tracker…</p>}
         </section>
-      </main>
     </div>
   )
 }

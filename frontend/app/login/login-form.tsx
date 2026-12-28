@@ -23,8 +23,9 @@ export default function LoginForm() {
 
     startTransition(async () => {
       try {
-        const { access_token } = await login(email, password)
+        const { access_token, refresh_token } = await login(email, password)
         localStorage.setItem('mts_token', access_token)
+        if (refresh_token) localStorage.setItem('mts_refresh', refresh_token)
         router.push('/dashboard')
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Login failed')

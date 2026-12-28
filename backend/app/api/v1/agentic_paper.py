@@ -719,3 +719,138 @@ async def model_drift(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     await db.commit()
     return out
+
+
+@router.get("/winrate", dependencies=[Depends(_enabled)])
+async def winrate(db: DBSession) -> dict:
+    """Win rate, expectancy and profit factor of closed paper trades, by strategy, exit and time."""
+    from app.domain.services.analytics.winrate import win_rate_report
+
+    trades = await svc.closed_trades_for_report(db)
+    return win_rate_report(trades)
+
+
+@router.get("/market-intel", dependencies=[Depends(_enabled)])
+async def market_intel() -> dict:
+    """Breadth, index and sector moves, live movers, and the regime. Observed NSE data only."""
+    from app.services import agentic_market_intel_service as mi
+
+    return await mi.snapshot()
+
+
+@router.get("/market-summary", dependencies=[Depends(_enabled)])
+async def market_summary(
+    _: CurrentUser, db: DBSession, limit: int = Query(24, ge=1, le=100)
+) -> list[dict]:
+    """Hourly market summaries, newest first: headline, points, watch list and status."""
+    from app.services import agentic_market_summary_service as summary_svc
+
+    return await summary_svc.recent(db, limit)
+
+
+@router.get("/mtf-top", dependencies=[Depends(_enabled)])
+async def mtf_top(db: DBSession) -> dict:
+    """Latest multi-timeframe sweep: top three stocks by alignment score, plus the ranking."""
+    from app.services import agentic_mtf_sweep_service as sweep_svc
+
+    latest = await sweep_svc.latest(db)
+    return latest or {"top": [], "ranking": [], "note": "No sweep has run yet today."}
+
+
+@router.get("/early-top", dependencies=[Depends(_enabled)])
+async def early_top(db: DBSession) -> dict:
+    """Latest early-opportunity sweep: bullish and bearish lists, ranked by score."""
+    from app.services import agentic_early_sweep_service as early_svc
+
+    latest = await early_svc.latest(db)
+    return latest or {"bullish": [], "bearish": [], "note": "No sweep has run yet today."}
+
+
+@router.get("/btst-intel", dependencies=[Depends(_enabled)])
+async def btst_intel(db: DBSession) -> dict:
+    """Today's BTST candidates with factor breakdown, next to the replay validation."""
+    from app.services import agentic_btst_intel_service as bi
+
+    return await bi.snapshot(db)
+
+
+@router.get("/btst-calls", dependencies=[Depends(_enabled)])
+async def btst_calls(
+    db: DBSession,
+    period: Literal["day", "week", "month", "year"] = "day",
+) -> dict:
+    """BTST call history for the day, week, month or year, with outcomes and a summary."""
+    from app.services import agentic_btst_calls_service as calls
+
+    return await calls.history(db, period, calls.now_date())
+
+
+@router.get("/swing-intel", dependencies=[Depends(_enabled)])
+async def swing_intel(db: DBSession) -> dict:
+    """Latest scan's swing candidates with factor breakdown and levels, next to the validation."""
+    from app.services import agentic_swing_intel_service as si
+
+    return await si.snapshot(db)
+
+
+@router.get("/intraday-intel", dependencies=[Depends(_enabled)])
+async def intraday_intel(db: DBSession) -> dict:
+    """Today's intraday paper orders, next to the five-minute replay validation."""
+    from app.services import agentic_intraday_intel_service as ii
+
+    return await ii.snapshot(db)
+
+
+@router.get("/breadth", dependencies=[Depends(_enabled)])
+async def breadth(db: DBSession) -> dict:
+    """Market-wide breadth, stock-level breadth and volume, the divergence flag, sector rotation."""
+    from app.services import agentic_breadth_service as bs
+
+    return await bs.snapshot(db)
+
+
+@router.get("/call-tracker", dependencies=[Depends(_enabled)])
+async def call_tracker(
+    db: DBSession,
+    period: Literal["day", "week", "month", "year"] = "day",
+    horizon: Literal["all", "btst", "swing", "intraday"] = "all",
+) -> dict:
+    """Calls by horizon with target date, target price and %, and open or closed status."""
+    from app.services import agentic_btst_calls_service as calls
+
+    return await calls.tracker(db, period, calls.now_date(), horizon)
+
+
+@router.get("/global-markets", dependencies=[Depends(_enabled)])
+async def global_markets() -> dict:
+    """Global indices, USD/INR, crude, gold and silver. Lists data with no connected source."""
+    from app.services import agentic_global_service as gs
+
+    return await gs.snapshot()
+
+
+@router.get("/execution-quality", dependencies=[Depends(_enabled)])
+async def execution_quality(
+    db: DBSession, period: Literal["day", "week", "month", "year"] = "week"
+) -> dict:
+    """Fill rate, simulated slippage, fees, rejects and reject reasons for the paper orders."""
+    from app.services import agentic_btst_calls_service as calls
+    from app.services import agentic_execution_service as ex
+
+    return await ex.snapshot(db, period, calls.now_date())
+
+
+@router.get("/session-intel", dependencies=[Depends(_enabled)])
+async def session_intel() -> dict:
+    """Market opening gap and breadth, and closing position, breadth and sectors, from NSE."""
+    from app.services import agentic_session_service as ss
+
+    return await ss.snapshot()
+
+
+@router.get("/catalysts", dependencies=[Depends(_enabled)])
+async def catalysts(db: DBSession) -> dict:
+    """Scheduled corporate actions for the stored stocks. News is reported as unavailable."""
+    from app.services import agentic_catalyst_service as cs
+
+    return await cs.snapshot(db)

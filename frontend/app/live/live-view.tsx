@@ -93,6 +93,7 @@ function LiveViewInner() {
     price: '',
     stop_loss: '',
     target: '',
+    override_reason: '',
   })
 
   const refresh = useCallback(async (token: string) => {
@@ -122,6 +123,7 @@ function LiveViewInner() {
         price: form.price ? parseFloat(form.price) : undefined,
         stop_loss: form.stop_loss ? parseFloat(form.stop_loss) : undefined,
         target: form.target ? parseFloat(form.target) : undefined,
+        override_reason: form.override_reason.trim() || undefined,
       })
       setSuccess(`Order placed: ${order.signal} ${order.quantity}× ${order.symbol} @ ₹${order.fill_price ?? '—'}`)
       await refresh(tokenRef.current)
@@ -229,31 +231,42 @@ function LiveViewInner() {
                   </div>
                 </div>
 
-                {/* Limit price */}
-                {form.order_type === 'LIMIT' && (
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400">Limit Price (₹)</label>
-                    <input type="number" step="0.01" value={form.price}
-                      onChange={e => setForm(f => ({ ...f, price: e.target.value }))}
-                      placeholder={ltp ? ltp.toFixed(2) : '0.00'}
-                      className={INPUT} />
-                  </div>
-                )}
+                {/* Limit price, or the reference price the gate checks the levels against for market orders */}
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                    {form.order_type === 'LIMIT' ? 'Limit Price (₹)' : 'Reference Price (₹) — required'}
+                  </label>
+                  <input type="number" step="0.01" value={form.price} required
+                    onChange={e => setForm(f => ({ ...f, price: e.target.value }))}
+                    placeholder={ltp ? ltp.toFixed(2) : '0.00'}
+                    className={INPUT} />
+                </div>
 
                 {/* Stop loss + target */}
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400">Stop Loss</label>
-                    <input type="number" step="0.01" value={form.stop_loss}
+                    <label className="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400">Stop Loss — required</label>
+                    <input type="number" step="0.01" value={form.stop_loss} required
                       onChange={e => setForm(f => ({ ...f, stop_loss: e.target.value }))}
                       className={INPUT} />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400">Target</label>
-                    <input type="number" step="0.01" value={form.target}
+                    <label className="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400">Target — required</label>
+                    <input type="number" step="0.01" value={form.target} required
                       onChange={e => setForm(f => ({ ...f, target: e.target.value }))}
                       className={INPUT} />
                   </div>
+                </div>
+
+                {/* Override: skips the AI-signal checks only; risk checks still apply */}
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                    Override AI check (optional — enter a reason to force this order)
+                  </label>
+                  <input type="text" value={form.override_reason}
+                    onChange={e => setForm(f => ({ ...f, override_reason: e.target.value }))}
+                    placeholder="e.g. discretionary read, reason logged"
+                    className={INPUT} />
                 </div>
 
                 <button type="submit" disabled={loading}

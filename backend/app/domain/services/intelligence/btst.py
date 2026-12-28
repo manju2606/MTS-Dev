@@ -70,6 +70,7 @@ def btst_score(b: BtstBars) -> dict:
             "volume_ratio": round(v[-1] / avg_vol, 2) if avg_vol else None,
             "close_location_in_range": round(location, 3),
             "gap_risk_heuristic_pct": round(gap_risk, 3),
+            "atr14": round(atr, 4),
         },
         "note": "Gap risk is today's ATR as a percent of price: a heuristic, not a gap model.",
     }

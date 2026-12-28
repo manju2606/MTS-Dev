@@ -286,7 +286,7 @@ export async function login(email: string, password: string) {
     const body = await res.json().catch(() => ({}))
     throw new Error((body as { detail?: string }).detail ?? 'Invalid email or password')
   }
-  return res.json() as Promise<{ access_token: string; token_type: string }>
+  return res.json() as Promise<{ access_token: string; token_type: string; refresh_token?: string }>
 }
 
 export class ApiError extends Error {
@@ -350,9 +350,24 @@ export async function deleteWatchlist(token: string, id: string): Promise<void> 
   }
 }
 
+export type WatchlistPosition = {
+  status: 'OPEN' | 'CLOSED'
+  quantity: number
+  avg_price: number
+  ltp: number | null
+  invested: number
+  unrealized_pnl: number | null
+  realized_pnl: number
+  total_pnl: number
+  total_pnl_pct: number | null
+  opened_at: string | null
+}
+
 export type WatchlistQuote = {
   symbol: string
   display_symbol: string
+  // Trade position from filled live orders; null when the stock was never traded.
+  position?: WatchlistPosition | null
   company_name: string
   exchange: string
   sector: string
@@ -3758,7 +3773,7 @@ export async function getBrokerPositions(token: string): Promise<BrokerPosition[
 
 export async function placeLiveOrder(token: string, body: {
   symbol: string; signal: string; quantity: number; order_type: string;
-  price?: number; stop_loss?: number; target?: number;
+  price?: number; stop_loss?: number; target?: number; override_reason?: string;
 }): Promise<LiveOrder> {
   const res = await fetch(`${BASE}/api/v1/live/orders`, {
     method: 'POST', headers: { ...authHeaders(token), 'Content-Type': 'application/json' },
@@ -7109,3 +7124,447 @@ export const promoteModel = (t: string, versionId: string, note: string) =>
   agenticFetch<{ version: string; horizon: string; replaced: string | null }>(t, `/models/${versionId}/promote`, {
     method: 'POST', body: JSON.stringify({ note }),
   })
+
+// Renew the signed-in session with the stored refresh token. Returns the new access token, or
+// null when there is no refresh token or the server rejects it (the user must sign in again).
+export async function refreshSession(): Promise<string | null> {
+  if (typeof window === 'undefined') return null
+  const refresh = window.localStorage.getItem('mts_refresh')
+  if (!refresh) return null
+  const res = await fetch(`${BASE}/api/v1/auth/refresh`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refresh_token: refresh }),
+  })
+  if (!res.ok) {
+    window.localStorage.removeItem('mts_refresh')
+    return null
+  }
+  const body = (await res.json()) as { access_token: string; refresh_token?: string }
+  window.localStorage.setItem('mts_token', body.access_token)
+  if (body.refresh_token) window.localStorage.setItem('mts_refresh', body.refresh_token)
+  return body.access_token
+}
+
+// Win-rate report for closed paper trades (paper results, not a forecast).
+export type WinRateStats = {
+  trades: number; wins: number; win_rate_pct: number | null; avg_win: number | null; avg_loss: number | null
+  expectancy: number | null; profit_factor: number | null; net_pnl: number; reliable: boolean
+}
+export type WinRateReport = {
+  overall: WinRateStats
+  by_strategy: Record<string, WinRateStats>
+  by_exit_reason: Record<string, WinRateStats>
+  by_time_of_day: Record<string, WinRateStats>
+  min_reliable_trades: number
+  note: string
+}
+export const getWinRate = (t: string) => agenticFetch<WinRateReport>(t, '/winrate')
+
+// Real-time market intelligence snapshot (observed NSE data; sources may be unavailable).
+export type MarketIntel = {
+  as_of: string
+  breadth: { date: string; advances: number; declines: number; unchanged: number; total_stocks: number; ad_ratio: number | null } | null
+  indices: { name: string; close: number | null; pct_change: number; points_change: number | null }[]
+  top_indices: MarketIntel['indices']
+  bottom_indices: MarketIntel['indices']
+  movers: { symbol: string; move_pct: number; ltp: number | null }[]
+  vix: { last: number | null; pct_change: number | null } | null
+  sources: { breadth: boolean; indices: boolean; movers: boolean }
+  note: string
+}
+export const getMarketIntel = (t: string) => agenticFetch<MarketIntel>(t, '/market-intel')
+
+// Hourly market summary (09:00-16:00 IST): headline, points, watch list and status.
+export type MarketSummary = {
+  logged_at: string
+  as_of: string
+  headline: string
+  points: string[]
+  status: { session: string; engine: string }
+  watch: { symbol: string; move_pct: number; ltp: number | null }[]
+  indices: { top: { name: string; pct_change: number }[]; bottom: { name: string; pct_change: number }[] }
+  breadth: { advances: number; declines: number; ad_ratio: number | null } | null
+  vix: { last: number | null; pct_change: number | null } | null
+  regime: { trend: string; volatility: string; confidence: number } | null
+}
+export const getMarketSummaries = (t: string) =>
+  agenticFetch<MarketSummary[]>(t, '/market-summary?limit=24')
+
+// Multi-timeframe sweep: the top three stocks by alignment score, with the ranking behind them.
+export type MtfPick = {
+  symbol: string
+  alignment_score: number | null
+  label: string | null
+  incomplete: boolean
+  excluded_timeframes: string[]
+  timeframes: Record<string, { trend: string | null; score: number | null; breakout: string | null; relative_volume: number | null }>
+}
+export type MtfTop = {
+  as_of?: string
+  universe?: number
+  scored?: number
+  not_finished?: number
+  top: MtfPick[]
+  ranking?: MtfPick[]
+  note?: string
+  source?: string
+}
+export const getMtfTop = (t: string) => agenticFetch<MtfTop>(t, '/mtf-top')
+
+// Early-opportunity sweep: bullish and bearish daily setups over the universe, ranked by score.
+export type EarlyPick = {
+  symbol: string
+  direction: 'bullish' | 'bearish' | 'none'
+  score: number | null
+  signals: Record<string, boolean> | null
+  entry_confirmation: string | null
+  invalidation: string | null
+}
+export type EarlyTop = {
+  as_of?: string
+  universe?: number
+  scored?: number
+  not_finished?: number
+  bullish_count?: number
+  bearish_count?: number
+  bullish: EarlyPick[]
+  bearish: EarlyPick[]
+  note?: string
+  source?: string
+}
+export const getEarlyTop = (t: string) => agenticFetch<EarlyTop>(t, '/early-top')
+
+// BTST evidence: today's candidates with factor breakdown, next to the replay validation.
+export type BtstIntel = {
+  status: string
+  scan_started_at: string | null
+  candidates: {
+    symbol: string
+    status: string
+    score: number | null
+    eligible: boolean
+    factors: Record<string, boolean>
+    evidence: Record<string, number | null>
+    levels: { call_price: number | null; stop: number | null; expected_price: number | null; target_pct: number | null }
+  }[]
+  candidates_truncated: boolean
+  calls: {
+    symbol: string
+    score: number
+    ltp: number | null
+    ltp_change_pct: number | null
+    call_price: number | null
+    stop: number | null
+    expected_price: number | null
+    target_pct: number | null
+    target_days: number
+  }[]
+  validation: {
+    generated_on: string
+    method: string
+    verdict: string
+    period: string[]
+    out_of_sample_from: string
+    gates: Record<'btst' | 'swing', Record<'selection' | 'out_of_sample', BtstStat>>
+    controls_same_rules_no_gate: Record<'btst' | 'swing', Record<'selection' | 'out_of_sample', BtstStat>>
+  }
+  note: string
+}
+type BtstStat = {
+  trades: number
+  hit_rate_pct: number
+  hit_rate_ci95_pct: [number, number]
+  expectancy_r: number
+  expectancy_ci95_r: [number, number]
+}
+export const getBtstIntel = (t: string) => agenticFetch<BtstIntel>(t, '/btst-intel')
+
+export type BtstCallHistory = {
+  period: 'day' | 'week' | 'month' | 'year'
+  from: string
+  to: string
+  summary: {
+    calls: number
+    open: number
+    closed: number
+    target: number
+    stop: number
+    time: number
+    win_rate_pct: number | null
+    avg_return_pct: number | null
+  }
+  calls: {
+    symbol: string
+    call_date: string
+    call_price: number
+    stop: number
+    target: number
+    target_pct: number
+    target_days: number
+    score: number
+    status: string
+    exit_date: string | null
+    exit_price: number | null
+    return_pct: number | null
+  }[]
+}
+export const getBtstCalls = (t: string, period: BtstCallHistory['period']) =>
+  agenticFetch<BtstCallHistory>(t, `/btst-calls?period=${period}`)
+
+// Swing evidence: latest scan's swing candidates with levels, next to the gate-against-control replay.
+export type SwingIntel = {
+  status: string
+  scan_started_at: string | null
+  candidates: {
+    symbol: string
+    status: string
+    score: number | null
+    eligible: boolean
+    factors: Record<string, boolean>
+    levels: { entry: number | null; stop: number | null; target: number | null }
+  }[]
+  candidates_truncated: boolean
+  validation: BtstIntel['validation']
+  note: string
+}
+export const getSwingIntel = (t: string) => agenticFetch<SwingIntel>(t, '/swing-intel')
+
+// Intraday evidence: today's intraday paper orders, next to the five-minute replay validation.
+export type IntradayStat = {
+  trades: number
+  hit_rate_pct: number
+  hit_rate_ci95_pct: [number, number]
+  expectancy_r: number
+  expectancy_ci95_r: [number, number]
+  enough_sample: boolean
+}
+export type IntradayIntel = {
+  status: string
+  date: string
+  orders_today: {
+    time: string; symbol: string; side: string; strategy: string
+    requested_price: number | null; executed_price: number | null
+    quantity: number; filled_quantity: number; status: string; reason: string | null
+  }[]
+  validation: {
+    generated_on: string
+    method: string
+    verdict: string
+    selection_period: string[]
+    test_period: string[]
+    symbols_fetched: number
+    days: number
+    baseline: { out_of_sample: { overall: IntradayStat } }
+    session_windows_out_of_sample: Record<string, { overall: IntradayStat }>
+  }
+  note: string
+}
+export const getIntradayIntel = (t: string) => agenticFetch<IntradayIntel>(t, '/intraday-intel')
+
+// Market breadth and sector rotation. Market-wide figures from NSE; stock-level figures from the stocks with stored history.
+export type BreadthSnapshot = {
+  as_of: string
+  market_wide: {
+    as_of: string | null; advancing: number | null; declining: number | null; unchanged: number | null
+    ad_ratio: number | null; new_52w_highs: number | null; new_52w_lows: number | null
+    benchmark_name: string | null; benchmark_pct: number | null
+  } | null
+  divergence: { state: string; message: string }
+  universe: { stocks_with_history: number; stocks_with_sector: number; note: string }
+  universe_breadth: {
+    stocks: number; advancing: number; declining: number; unchanged: number
+    advance_decline_ratio: number | null; pct_above_ema20: number | null; pct_above_ema50: number | null
+    pct_above_ema200: number | null; new_highs: number; new_lows: number
+  }
+  volume_breadth: { stocks: number; pct_volume_above_20d_avg: number | null; pct_heavy_volume_advancing: number | null }
+  sectors: {
+    sector: string; stocks: number; rel_day_pct: number | null; rel_week_pct: number | null
+    rel_month_pct: number | null; breadth_advancing_pct: number | null; volume_ratio: number | null; state: string
+  }[]
+  sources: { market_wide: boolean; index_history: boolean; stock_history: boolean }
+}
+export const getBreadth = (t: string) => agenticFetch<BreadthSnapshot>(t, '/breadth')
+
+// Call tracker: BTST, swing and intraday calls with target date, target price, target % and open or closed status.
+export type TrackedCall = {
+  horizon: 'btst' | 'swing' | 'intraday'
+  symbol: string
+  call_date: string
+  target_date: string | null
+  call_price: number
+  stop: number
+  target: number
+  target_pct: number | null
+  score: number | null
+  state: 'OPEN' | 'CLOSED'
+  result: 'TARGET' | 'STOP' | 'TIME' | null
+  exit_date: string | null
+  exit_price: number | null
+  return_pct: number | null
+  traded: boolean
+  traded_date: string | null
+}
+export type CallSummary = {
+  calls: number; open: number; closed: number; target: number; stop: number; time: number
+  win_rate_pct: number | null; avg_return_pct: number | null
+}
+export type CallTracker = {
+  period: string; from: string; to: string
+  summary: Record<string, CallSummary>
+  calls: TrackedCall[]
+}
+export const getCallTracker = (t: string, period: string, horizon: string) =>
+  agenticFetch<CallTracker>(t, `/call-tracker?period=${period}&horizon=${horizon}`)
+
+// Global markets and commodities. Each source states what it has; items with no connected source are listed as unavailable.
+export type GlobalMarkets = {
+  as_of: string
+  index_groups: Record<string, { name: string | null; region: string | null; price: number | null; change_pct: number | null }[]>
+  commodities: { key: string; name: string; kind: string; price: number | null; change_pct: number | null }[]
+  not_available: { item: string; reason: string }[]
+  sources: { indices: boolean; commodities: boolean }
+  note: string
+}
+export const getGlobalMarkets = (t: string) => agenticFetch<GlobalMarkets>(t, '/global-markets')
+
+// Execution quality of paper orders: fill rate, simulated slippage, fees, rejects and reasons.
+export type ExecBlock = {
+  orders: number; fill_rate_pct: number | null; reject_rate_pct: number | null; partial_fill_pct: number | null
+  mean_slippage_bps: number | null; p90_abs_slippage_bps: number | null; worst_slippage_bps: number | null
+  fees_pct_of_gross: number | null
+}
+export type ExecutionQuality = {
+  period: string; from: string; to: string
+  overall: ExecBlock
+  by_strategy: Record<string, ExecBlock>
+  reject_reasons: { reason: string; count: number }[]
+  note: string
+}
+export const getExecutionQuality = (t: string, period: string) =>
+  agenticFetch<ExecutionQuality>(t, `/execution-quality?period=${period}`)
+
+// Market opening and closing intelligence from NSE's open and closing bell data.
+export type SessionIntel = {
+  as_of: string
+  opening: {
+    status: string; as_of?: string; live?: boolean; benchmark?: string | null; open?: number | null
+    previous_close?: number | null
+    gap?: { status: string; gap_pct?: number; type?: string; large?: boolean; note?: string }
+    breadth?: { status: string; advancing_pct?: number; label?: string }
+    top_indices?: { name: string | null; pct_change: number | null }[]
+    bottom_indices?: { name: string | null; pct_change: number | null }[]
+    usd_inr_futures?: number | null
+  }
+  closing: {
+    status: string; as_of?: string; final?: boolean; benchmark_close?: number | null
+    day_high?: number | null; day_low?: number | null; change_pct?: number | null
+    close_location?: { status: string; position_pct?: number; label?: string }
+    breadth?: { status: string; advancing_pct?: number; label?: string }
+    sectors_rose?: number | null; sectors_fell?: number | null
+    hero?: { name?: string; percChange?: number } | null; villain?: { name?: string; percChange?: number } | null
+    vix?: number | null; vix_change_pct?: number | null
+  }
+  note: string
+}
+export const getSessionIntel = (t: string) => agenticFetch<SessionIntel>(t, '/session-intel')
+
+// Corporate events (scheduled corporate actions) and catalysts. News has no connected feed.
+export type Catalysts = {
+  as_of: string
+  scheduled: { symbol: string; ex_date: string; kind: string; purpose: string | null; timing: 'UPCOMING' | 'RECENT' }[]
+  scheduled_counts: { upcoming: number; recent: number }
+  stocks_checked: number
+  stocks_unavailable: string[]
+  news: { status: string; note: string }
+  note: string
+}
+export const getCatalysts = (t: string) => agenticFetch<Catalysts>(t, '/catalysts')
+
+// MTS PRO: independent paper competition. Read-only; nothing here places an order.
+export type MtsProLeaderboard = {
+  agents: {
+    key: string; name: string; capital: number; open_positions: number
+    trades: number; net_pnl: number; net_return_pct: number | null; win_rate_pct: number | null
+    profit_factor: number | null; expectancy: number | null; max_drawdown: number; max_consecutive_losses: number
+    enough_sample: boolean
+  }[]
+  ranking_note: string
+}
+export type MtsProTrade = {
+  agent: string; symbol: string; side: string; entry_date: string; entry_time: string
+  call_price: number; entry: number; stop: number; target: number; quantity: number; invested: number
+  status: string; exit_time: string | null; exit_price: number | null; exit_reason: string | null
+  net_pnl: number | null; pnl_pct: number | null; balance_after: number
+}
+// MTS PRO has its own route, /api/v1/mts-pro, so it gets its own helper (not the agentic-paper one).
+async function mtsProFetch<T>(token: string, path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${BASE}/api/v1/mts-pro${path}`, {
+    ...init,
+    headers: { ...authHeaders(token), ...(init?.body ? { 'Content-Type': 'application/json' } : {}) },
+  })
+  if (!res.ok) {
+    const b = await res.json().catch(() => ({}))
+    throw new ApiError((b as { detail?: string }).detail ?? `Request failed (${res.status})`, res.status)
+  }
+  return res.json() as Promise<T>
+}
+export const getMtsProLeaderboard = (t: string) => mtsProFetch<MtsProLeaderboard>(t, '/leaderboard')
+export const getMtsProTrades = (t: string) => mtsProFetch<MtsProTrade[]>(t, '/trades?limit=100')
+
+// SGLT (Stage-Gated Level Trading): paper-only snapshot, rebuilt after each close.
+export type SgltScan = {
+  symbol: string; as_of: string; reference: number; level1: number; level2: number
+  distance_to_level1_pct: number; trigger: string; entry_gate: string; score: number
+}
+export type SgltTrade = {
+  symbol: string; entry_date: string; exit_date: string; entry: number; exit: number
+  reason: string; partial_taken: boolean; days_held: number; score: number; return_pct: number
+}
+export type SgltSnapshot = {
+  status: string; note?: string; built_at?: string; index_as_of?: string; index_above_50d?: boolean
+  assumptions?: Record<string, number | string>
+  scan?: SgltScan[]
+  backtest?: {
+    summary: { trades: number; win_rate_pct: number | null; avg_return_pct: number | null
+      total_return_pct: number; profit_factor: number | null }
+    trades: SgltTrade[]
+  }
+  source?: string
+}
+export const getMtsProSglt = (t: string) => mtsProFetch<SgltSnapshot>(t, '/sglt')
+
+// MTS PRO snapshot: agents, open positions and the watchlist from the latest cycle.
+export type MtsProSnapshot = {
+  agents: MtsProLeaderboard['agents']
+  open_positions: { agent: string; symbol: string; side: string; entry: number; stop: number; target: number; quantity: number; entry_time: string }[]
+  market: {
+    as_of: string | null
+    watchlist: { symbol: string; last: number; change_pct: number | null; vwap: number; rsi: number | null; trend: string; signals: string[]; bars: number[]; vwap_line: number[] }[]
+  }
+}
+export const getMtsProSnapshot = (t: string) => mtsProFetch<MtsProSnapshot>(t, '/snapshot')
+
+// MTS PRO backtest runs: five-minute, last 60 days (data source limit).
+export type MtsProBacktestTrade = {
+  agent: string; symbol: string; day: string; side?: string; fill: number; exit: number
+  exit_day?: string; outcome: string; r_net: number; pnl_inr: number
+}
+export type MtsProBacktestAgent = {
+  trades: number; win_rate_pct: number | null; expectancy_r: number | null; expectancy_gross_r?: number
+  average_cost_r?: number; profit_factor: number | null; pnl_inr: number; max_drawdown_inr: number
+  enough_sample: boolean
+}
+export type MtsProBacktest = {
+  id: string; horizon: 'intraday' | 'daily'; status: 'RUNNING' | 'DONE' | 'FAILED'; error: string | null
+  created_at: string; finished_at: string | null
+  interval: string; lookback_days: number; symbols: number; days: number; first_day: string | null; last_day: string | null
+  cost_pct_round_trip: number; risk_per_trade_inr: number
+  summary: Record<string, MtsProBacktestAgent>
+  trades: MtsProBacktestTrade[]
+  note: string
+}
+export const getMtsProBacktestLatest = (t: string, horizon: 'intraday' | 'daily') =>
+  mtsProFetch<MtsProBacktest>(t, `/backtests/latest?horizon=${horizon}`)
+export const startMtsProBacktest = (t: string, horizon: 'intraday' | 'daily') =>
+  mtsProFetch<{ id: string; status: string; already_running: boolean }>(t, `/backtests?horizon=${horizon}`, { method: 'POST' })

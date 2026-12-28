@@ -50,6 +50,8 @@ async def get_current_user(
     if credentials:
         try:
             payload = decode_token(credentials.credentials)
+            if payload.get("type") is not None:
+                raise ValueError("not an access token")  # refresh and reset tokens are not logins
             user_id = UUID(payload["sub"])
             repo = SQLUserRepository(db)
             user = await repo.get_by_id(user_id)

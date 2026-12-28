@@ -33,6 +33,16 @@ def create_access_token(
     )
 
 
+def create_refresh_token(subject: Any) -> str:
+    """Long-lived token that only /auth/refresh accepts. It cannot authenticate API calls."""
+    expire = datetime.now(UTC) + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
+    return jwt.encode(
+        {"sub": str(subject), "type": "refresh", "exp": expire},
+        settings.SECRET_KEY,
+        algorithm=settings.ALGORITHM,
+    )
+
+
 def create_password_reset_token(user_id: Any) -> str:
     expire = datetime.now(UTC) + timedelta(minutes=_RESET_EXPIRE_MINUTES)
     return jwt.encode(

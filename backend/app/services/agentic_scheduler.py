@@ -151,24 +151,147 @@ async def job_exit_check() -> None:
 INTRADAY_UNIVERSE_LIMIT = 30
 
 
+async def job_mtf_sweep() -> None:
+    """Hourly at :40 in the session: score the universe on several timeframes, keep top 3."""
+    if not is_trading_day(_today()):
+        return
+    from app.services import agentic_mtf_sweep_service as sweep_svc
+
+    async with AsyncSessionLocal() as db:
+        result = await sweep_svc.record(db)
+        await db.commit()
+        log.info(
+            "agentic_mtf_sweep",
+            scored=result["scored"],
+            not_finished=result["not_finished"],
+            seconds=result["seconds"],
+        )
+
+
+async def job_fix_poll() -> None:
+    """Every 5 minutes, 08:00-17:00 IST on trading days: run fixes from approved replies."""
+    if not is_trading_day(_today()):
+        return
+    from app.services import agentic_fix_service as fix
+
+    try:
+        async with AsyncSessionLocal() as db:
+            out = await fix.poll(db)
+            await db.commit()
+        if out["executed"] or out["rejected"]:
+            log.info("agentic_fix_poll", **out)
+    except Exception as exc:
+        log.error("agentic_fix_poll.failed", error=type(exc).__name__)
+
+
+async def job_readiness() -> None:
+    """Every 15 minutes, 08:00-16:45 IST on trading days: can the engine trade, and if not, why."""
+    if not is_trading_day(_today()):
+        return
+    from app.services import agentic_readiness_service as ready_svc
+
+    try:
+        async with AsyncSessionLocal() as db:
+            result = await ready_svc.record(db)
+            await db.commit()
+        log.info("agentic_readiness", status=result["status"], failing=result["failing"])
+    except Exception as exc:
+        # The database or the queue is down, so the normal path cannot send the alert.
+        log.error("agentic_readiness.crashed", error=type(exc).__name__)
+        if settings.AGENTIC_PAPER_NOTIFY_EMAIL:
+            from app.infra.email.client import send_email
+
+            await send_email(
+                to=settings.AGENTIC_PAPER_NOTIFY_EMAIL,
+                subject="NOT READY for trading: readiness check could not run",
+                html=(
+                    "<p>The readiness check failed to run at "
+                    f"{datetime.now(IST).strftime('%H:%M')} IST ({type(exc).__name__}). "
+                    "Trading status is unknown until it runs again.</p>"
+                ),
+                priority=True,
+            )
+
+
+async def job_early_sweep() -> None:
+    """Hourly at :50 in the session: early-opportunity bullish and bearish lists, ranked."""
+    if not is_trading_day(_today()):
+        return
+    from app.services import agentic_early_sweep_service as early_svc
+
+    async with AsyncSessionLocal() as db:
+        result = await early_svc.record(db)
+        await db.commit()
+        log.info(
+            "agentic_early_sweep",
+            scored=result["scored"],
+            bullish=result["bullish_count"],
+            bearish=result["bearish_count"],
+            seconds=result["seconds"],
+        )
+
+
+async def job_market_summary() -> None:
+    """Every hour, 09:00 to 16:00 IST on trading days: market summary for the Intelligence tab."""
+    if not is_trading_day(_today()):
+        return
+    from app.services import agentic_market_summary_service as summary_svc
+
+    async with AsyncSessionLocal() as db:
+        summary = await summary_svc.record(db)
+        await db.commit()
+        log.info("agentic_market_summary", points=len(summary["points"]))
+
+
 async def job_intraday_scan() -> None:
     """Every 5 minutes during the entry window: intraday signals on closed 5-minute candles."""
     now = datetime.now(IST)
     if not is_market_hours(now) or not _before_entry_cutoff(now):
         return
+    timings: dict[str, float] = {}
+    t0 = time.monotonic()
+    try:
+        await _intraday_cycle(timings)
+    finally:
+        # Stored even when the job is cancelled at its time limit, so a slow stage stays visible.
+        timings["total"] = round(time.monotonic() - t0, 2)
+        log.info("agentic_intraday_timing", **timings)
+        await _store_timing("INTRADAY_TIMING", timings)
+
+
+async def _intraday_cycle(timings: dict[str, float]) -> None:
     async with AsyncSessionLocal() as db:
         if not await _engine_active(db):
             return
         p = await svc.get_or_create_portfolio(db)
-        try:
-            symbols = await scanner.default_universe(INTRADAY_UNIVERSE_LIMIT)
-        except Exception:
-            symbols = await scanner.last_good_universe(db) or []
+        # Shortlist of today's movers, with NSE's last prices; the wider universe only as fallback.
+        t = time.monotonic()
+        prices = await intraday_svc.live_shortlist_prices()
+        symbols = list(prices)
+        if not symbols:
+            try:
+                symbols = await scanner.default_universe(INTRADAY_UNIVERSE_LIMIT)
+            except Exception:
+                symbols = await scanner.last_good_universe(db) or []
+            prices = {}
+        timings["shortlist"] = round(time.monotonic() - t, 2)
         if not symbols:
             return
-        results = await intraday_svc.intraday_entries(db, p, symbols[:INTRADAY_UNIVERSE_LIMIT])
+        results = await intraday_svc.intraday_entries(
+            db, p, symbols[:INTRADAY_UNIVERSE_LIMIT], timings=timings, prices=prices
+        )
         await db.commit()
         log.info("agentic_intraday_scan", symbols=len(symbols), evaluated=len(results))
+
+
+async def _store_timing(action: str, timings: dict[str, float]) -> None:
+    """Write stage timings to the activity log, in a session of their own."""
+    try:
+        async with AsyncSessionLocal() as db:
+            await svc.log_activity(db, "scanner", action, None, dict(timings))
+            await db.commit()
+    except Exception as exc:  # the timing record must never break the job
+        log.warning("agentic_timing_not_stored", action=action, error=str(exc)[:160])
 
 
 async def job_scan_cycle() -> None:
@@ -188,6 +311,17 @@ async def job_scan_cycle() -> None:
         # Logged even when the job is cancelled at its time limit, so a slow stage is visible.
         timings["total"] = round(time.monotonic() - t0, 2)
         log.info("agentic_scan_timing", **timings)
+        await _store_scan_timing(timings)
+
+
+async def _store_scan_timing(timings: dict[str, float]) -> None:
+    """Write the stage timings to the activity log, in a session of their own."""
+    try:
+        async with AsyncSessionLocal() as db:
+            await svc.log_activity(db, "scanner", "SCAN_TIMING", None, dict(timings))
+            await db.commit()
+    except Exception as exc:  # the timing record must never break the job
+        log.warning("agentic_scan_timing_not_stored", error=str(exc)[:160])
 
 
 async def _scan_cycle(timings: dict[str, float]) -> None:
@@ -297,6 +431,33 @@ async def job_btst_open() -> None:
         await db.commit()
 
 
+async def _record_btst_calls() -> None:
+    """Record today's eligible BTST calls and resolve earlier ones. Runs after the daily report and
+    never raises, so it cannot hold up the report."""
+    from app.services import agentic_btst_calls_service as calls
+    from app.services import agentic_btst_intel_service as bi
+
+    today = _today()
+    try:
+        async with AsyncSessionLocal() as db:
+            snap = await bi.snapshot(db, with_quotes=False)
+            recorded = await calls.record_calls(db, snap["candidates"], today)
+            from app.services import agentic_swing_intel_service as swing_svc
+
+            swing_snap = await swing_svc.snapshot(db)
+            swing_recorded = await calls.record_swing_calls(db, swing_snap["candidates"], today)
+            resolved = await calls.resolve_open(db, today)
+            await svc.log_activity(
+                db,
+                "scheduler",
+                "BTST_CALLS_BOOK",
+                detail={"recorded": recorded, "swing_recorded": swing_recorded, **resolved},
+            )
+            await db.commit()
+    except Exception as exc:
+        log.warning("btst_calls_book_failed", error=str(exc)[:300])
+
+
 async def job_post_market() -> None:
     """After the close: validate the day's data, score past forecasts, record BTST candidates,
     send the daily report."""
@@ -320,6 +481,7 @@ async def job_post_market() -> None:
             dedupe_key=f"report_daily:{today}",
         )
         await db.commit()
+    await _record_btst_calls()
 
 
 async def job_weekly_report() -> None:
@@ -431,7 +593,47 @@ AGENT_JOBS: list[dict] = [
         "schedule": "Every 5 minutes, 09:15-15:15",
         "func": lambda: job_intraday_scan(),
         "gate": _market_gate,
-        "trigger": dict(day_of_week="mon-fri", hour="9-15", minute="*/5", second=50),
+        "trigger": dict(day_of_week="mon-fri", hour="9-15", minute="*/5", second=10),
+    },
+    {
+        "id": "agentic_mtf_sweep",
+        "label": "Multi-timeframe sweep (top 3)",
+        "schedule": "Hourly at :40, 10:40-15:40 on trading days",
+        "func": lambda: job_mtf_sweep(),
+        "gate": _trading_day_gate,
+        "trigger": dict(day_of_week="mon-fri", hour="10-15", minute=40, second=0),
+    },
+    {
+        "id": "agentic_fix_poll",
+        "label": "Fix replies from email (5-minute check)",
+        "schedule": "Every 5 minutes, 08:00-17:00 on trading days",
+        "func": lambda: job_fix_poll(),
+        "gate": _trading_day_gate,
+        "trigger": dict(day_of_week="mon-fri", hour="8-16", minute="*/5", second=25),
+    },
+    {
+        "id": "agentic_readiness",
+        "label": "Trade readiness check (emails on problems)",
+        "schedule": "Every 15 minutes, 08:00-16:45 on trading days",
+        "func": lambda: job_readiness(),
+        "gate": _trading_day_gate,
+        "trigger": dict(day_of_week="mon-fri", hour="8-16", minute="*/15", second=40),
+    },
+    {
+        "id": "agentic_early_sweep",
+        "label": "Early opportunity sweep (bullish and bearish)",
+        "schedule": "Hourly at :50, 10:50-15:50 on trading days",
+        "func": lambda: job_early_sweep(),
+        "gate": _trading_day_gate,
+        "trigger": dict(day_of_week="mon-fri", hour="10-15", minute=50, second=0),
+    },
+    {
+        "id": "agentic_market_summary",
+        "label": "Market summary (hourly)",
+        "schedule": "Every hour, 09:00-16:00 on trading days",
+        "func": lambda: job_market_summary(),
+        "gate": _trading_day_gate,
+        "trigger": dict(day_of_week="mon-fri", hour="9-16", minute=0, second=5),
     },
     {
         "id": "agentic_scan_cycle",
@@ -511,7 +713,7 @@ async def _record_run(job_id: str, started: datetime, status: str, detail: str) 
 
 # A run that hangs (for example on an external call with no timeout) must not hold its job slot.
 # The scheduler runs one instance per job, so a hung run would silently skip every later slot.
-JOB_TIMEOUT_SECONDS = 240
+JOB_TIMEOUT_SECONDS = 300
 
 
 def _recorded(spec: dict):

@@ -16,7 +16,7 @@ from app.domain.models.ai_signal import AISignal
 from app.domain.models.order import LiveOrder
 from app.domain.models.user import UserRole
 from app.domain.models.watchlist import WatchlistItem
-from app.domain.services.live_positions import normalise_symbol
+from app.domain.services.live_positions import build_positions, normalise_symbol, open_position_rows
 from app.domain.services.trade_gate import check_order_gate
 from app.infra.brokers import session_store
 from app.infra.brokers.simulated import SimulatedBroker
@@ -32,6 +32,12 @@ _trader_or_admin = Depends(require_role(UserRole.ADMIN, UserRole.TRADER))
 async def _get_broker(user_id: str):
     broker = await session_store.get(user_id)
     return broker if broker is not None else SimulatedBroker()
+
+
+async def _open_positions_for(user_id) -> list[dict]:
+    """Open positions come from saved orders, so they survive restarts and match the watchlist."""
+    orders = await OrderRepository().list_by_user(str(user_id), limit=2000)
+    return open_position_rows(build_positions(orders))
 
 
 async def _add_filled_to_watchlist(
@@ -146,6 +152,31 @@ async def place_live_order(
         # Real broker orders are disabled: this platform is paper trading only.
         raise HTTPException(status_code=403, detail=REAL_BROKER_BLOCK_MESSAGE)
 
+    repo = OrderRepository()
+
+    # Record the attempt before the broker is called, so every order that reaches the broker
+    # has a saved record. If the record cannot be written, the order is not placed.
+    pending = LiveOrder(
+        user_id=current_user.id,
+        symbol=sym,
+        exchange=exchange,
+        signal=signal,
+        quantity=body.quantity,
+        order_type=body.order_type,
+        broker=broker.name,
+        price=body.price,
+        status="pending",
+        stop_loss=body.stop_loss,
+        target=body.target,
+        override_reason=override_reason,
+    )
+    try:
+        await repo.save(pending, required=True)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503, detail="Could not record the order, so it was not placed"
+        ) from exc
+
     try:
         order = await broker.place_order(
             user_id=str(current_user.id),
@@ -157,12 +188,15 @@ async def place_live_order(
             price=body.price,
         )
     except Exception as exc:
+        await repo.update_status(str(pending.id), "rejected")
         raise HTTPException(status_code=502, detail=f"Broker error: {exc}") from exc
 
+    # One record per attempt: the broker's result takes over the pending record's id.
+    order.id = pending.id
+    order.broker_order_id = str(pending.id)
     order.stop_loss = body.stop_loss
     order.target = body.target
     order.override_reason = override_reason
-    repo = OrderRepository()
     await repo.save(order)
 
     if order.status == "filled":
@@ -218,8 +252,7 @@ async def cancel_order(broker_order_id: str, current_user: CurrentUser) -> dict:
 
 @router.get("/positions")
 async def positions(current_user: CurrentUser) -> list[dict]:
-    broker = await _get_broker(str(current_user.id))
-    pos = await broker.get_positions()
+    pos = await _open_positions_for(current_user.id)
     if not pos:
         return []
 
@@ -253,7 +286,7 @@ async def positions(current_user: CurrentUser) -> list[dict]:
 @router.get("/pnl")
 async def pnl(current_user: CurrentUser) -> dict:
     broker = await _get_broker(str(current_user.id))
-    pos_raw = await broker.get_positions()
+    pos_raw = await _open_positions_for(current_user.id)
     total_value = sum(p.get("quantity", 0) * p.get("avg_price", 0) for p in pos_raw)
     return {
         "broker": broker.name,

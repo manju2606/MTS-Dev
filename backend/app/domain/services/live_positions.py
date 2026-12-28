@@ -32,6 +32,7 @@ class LivePosition:
     realized_pnl: float = 0.0
     opened_at: datetime | None = None
     last_fill_at: datetime | None = None
+    exchange: str = "NSE"
 
     @property
     def is_open(self) -> bool:
@@ -50,7 +51,7 @@ def build_positions(orders: Iterable[LiveOrder]) -> dict[str, LivePosition]:
     positions: dict[str, LivePosition] = {}
     for o in filled:
         key = normalise_symbol(o.symbol)
-        pos = positions.setdefault(key, LivePosition(symbol=key))
+        pos = positions.setdefault(key, LivePosition(symbol=key, exchange=o.exchange))
         when = o.fill_time or o.created_at
         signed = o.quantity if o.signal == "BUY" else -o.quantity
         _apply_fill(pos, signed, float(o.fill_price), when)
@@ -87,6 +88,24 @@ def _apply_fill(pos: LivePosition, signed: int, price: float, when: datetime) ->
         pos.quantity = new
         pos.avg_price = price
         pos.opened_at = when
+
+
+def open_position_rows(positions: dict[str, LivePosition]) -> list[dict[str, Any]]:
+    """Open positions in the shape the Live page expects (symbol, exchange, signal, qty, avg)."""
+    rows = []
+    for pos in positions.values():
+        if not pos.is_open:
+            continue
+        rows.append(
+            {
+                "symbol": pos.symbol,
+                "exchange": pos.exchange,
+                "signal": "BUY" if pos.quantity > 0 else "SELL",
+                "quantity": abs(pos.quantity),
+                "avg_price": round(pos.avg_price, 2),
+            }
+        )
+    return rows
 
 
 def position_view(pos: LivePosition, ltp: float | None) -> dict[str, Any]:

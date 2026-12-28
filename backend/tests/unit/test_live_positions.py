@@ -93,3 +93,33 @@ def test_position_view_closed_reports_realized_only():
     assert view["status"] == "CLOSED"
     assert view["unrealized_pnl"] is None
     assert view["total_pnl"] == 100
+
+
+def test_open_position_rows_match_live_page_shape():
+    from app.domain.services.live_positions import open_position_rows
+
+    positions = build_positions(
+        [_order("BUY", 66, 1359.3, symbol="DRREDDY.NS"), _order("BUY", 5, 200, symbol="TCS"),
+         _order("SELL", 5, 210, minute=1, symbol="TCS")]
+    )
+    rows = open_position_rows(positions)
+    assert rows == [
+        {
+            "symbol": "DRREDDY",
+            "exchange": "NSE",
+            "signal": "BUY",
+            "quantity": 66,
+            "avg_price": 1359.3,
+        }
+    ]
+
+
+def test_open_position_rows_short_side_and_exchange():
+    from app.domain.services.live_positions import open_position_rows
+
+    order = _order("SELL", 10, 50)
+    order.exchange = "BSE"
+    rows = open_position_rows(build_positions([order]))
+    assert rows[0]["signal"] == "SELL"
+    assert rows[0]["quantity"] == 10
+    assert rows[0]["exchange"] == "BSE"
